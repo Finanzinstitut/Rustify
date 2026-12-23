@@ -1,0 +1,9 @@
+[application]
+name = "Rustify"
+
+[bundle]
+identifier = "app.rustify.client"
+publisher = "Rustify"
+category = "Music"
+short_description = "Moderner Glas-Client für Spotify, komplett in Rust"
+icon = ["assets/icon.png", "assets/icon.ico"]
