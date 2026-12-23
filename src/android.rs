@@ -53,6 +53,26 @@ fn intent<'a>(env: &mut JNIEnv<'a>, activity: &JObject) -> jni::errors::Result<J
     Ok(intent)
 }
 
+/// Öffnet die Anmeldung im Browser und hält Rustify solange wach, siehe `MainActivity.kt`.
+pub fn open_login(url: &str) -> anyhow::Result<()> {
+    with_env(|env, activity| {
+        let url = env.new_string(url)?;
+        env.call_method(activity, "openLogin", "(Ljava/lang/String;)V", &[(&url).into()])?;
+        Ok(())
+    })
+}
+
+/// Anmeldung beendet. Mit `back` holt sich Rustify wieder nach vorne.
+pub fn close_login(back: bool) {
+    let r = with_env(|env, activity| {
+        env.call_method(activity, "closeLogin", "(Z)V", &[JValue::Bool(back.into())])?;
+        Ok(())
+    });
+    if let Err(e) = r {
+        log::warn!("Anmeldung schließen: {e}");
+    }
+}
+
 /// Zeigt den Titel in der Benachrichtigung und hält die App beim Abspielen wach.
 pub fn show(t: &Track, playing: bool, position: u64) {
     let extras = [

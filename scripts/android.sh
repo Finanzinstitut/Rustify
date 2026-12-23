@@ -16,7 +16,7 @@ main="$gradle_dir/app/src/main"
 # Was dx noch nicht selbst einrichten kann: App-Symbol, Wiedergabe-Dienst und Neustart.
 cp -r assets/android/res/. "$main/res/"
 mkdir -p "$main/kotlin/app/rustify/client"
-cp android/PlaybackService.kt "$main/kotlin/app/rustify/client/"
+cp android/PlaybackService.kt android/LoginService.kt "$main/kotlin/app/rustify/client/"
 cp android/MainActivity.kt "$main/kotlin/dev/dioxus/main/"
 python3 - "$main/AndroidManifest.xml" <<'PY'
 import re, sys
@@ -24,12 +24,25 @@ path = sys.argv[1]
 s = open(path, encoding="utf-8").read()
 perms = "".join(
     f'<uses-permission android:name="android.permission.{p}" />\n    '
-    for p in ("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "WAKE_LOCK")
+    for p in ("FOREGROUND_SERVICE", "FOREGROUND_SERVICE_MEDIA_PLAYBACK", "FOREGROUND_SERVICE_SPECIAL_USE", "WAKE_LOCK")
 )
 service = (
     '<service android:name="app.rustify.client.PlaybackService" android:exported="false" '
     'android:foregroundServiceType="mediaPlayback" />\n    '
+    '<service android:name="app.rustify.client.LoginService" android:exported="false" '
+    'android:foregroundServiceType="specialUse">\n        '
+    '<property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" '
+    'android:value="Wartet auf die Antwort der Spotify-Anmeldung im Browser" />\n    </service>\n    '
 )
+# Für den Link „Zurück zu Rustify“ auf der Seite nach der Anmeldung, siehe src/auth.rs.
+back = (
+    '<intent-filter>\n                <action android:name="android.intent.action.VIEW" />\n'
+    '                <category android:name="android.intent.category.DEFAULT" />\n'
+    '                <category android:name="android.intent.category.BROWSABLE" />\n'
+    '                <data android:scheme="rustify" android:host="open" />\n            </intent-filter>\n        '
+)
+assert s.count("</activity>") == 1
+s = s.replace("</activity>", back + "</activity>")
 assert s.count("<application") == 1 and s.count("</application>") == 1
 s = s.replace("<application", perms + "<application").replace("</application>", service + "</application>")
 # Diese Änderungen soll der Webview selbst verarbeiten, statt dass die App neu aufgebaut wird.
@@ -37,7 +50,7 @@ changes = (
     "mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|"
     "orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment"
 )
-s, n = re.subn(r'android:configChanges="[^"]*"', f'android:configChanges="{changes}" android:stateNotNeeded="true"', s)
+s, n = re.subn(r'android:configChanges="[^"]*"', f'android:configChanges="{changes}" android:stateNotNeeded="true" android:launchMode="singleTop"', s)
 assert n == 1
 open(path, "w", encoding="utf-8").write(s)
 PY

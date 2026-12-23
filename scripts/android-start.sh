@@ -67,6 +67,40 @@ alive Systemdesign
 echo "Nach Navigationsleiste: $(adb shell pidof $app)"
 find_text "Ohne Konto ansehen" || finish 1
 shot 1b-nach-wechsel
+# Anmeldung: Der Browser liegt eine Minute lang über der App, dann kommt die Antwort von
+# Spotify. Der Code ist erfunden, Spotify lehnt ihn also ab. Hier zählt, dass Rustify
+# antwortet und wieder nach vorne kommt.
+adb shell am set-debug-app --persistent com.android.chrome
+adb shell "echo 'chrome --disable-fre --no-default-browser-check --no-first-run' > /data/local/tmp/chrome-command-line"
+adb forward tcp:8898 tcp:8898 > /dev/null
+adb forward tcp:9222 localabstract:chrome_devtools_remote > /dev/null
+front() { adb shell dumpsys activity activities | grep -m1 -E "topResumedActivity|ResumedActivity" | grep -oE "[a-z0-9.]+/[A-Za-z0-9_.]+"; }
+login_state() { curl -s -m 5 localhost:9222/json | grep -oE "state(=|%3D|%253D)[A-Za-z0-9]{24}" | head -1 | grep -oE "[A-Za-z0-9]{24}$"; }
+tap "Mit Spotify anmelden" || finish 1
+sleep 60
+shot 1c-browser
+echo "Vorne während der Anmeldung: $(front)"
+state=$(login_state)
+echo "Kennung gefunden: ${#state} Zeichen"
+curl -s -m 10 "http://127.0.0.1:8898/callback?code=erfunden&state=$state" -o "$out/antwort.html" -w "Antwort nach 60s: %{http_code} in %{time_total}s\n" || finish 1
+sleep 12
+echo "Vorne nach der Anmeldung: $(front)"
+shot 1d-danach
+front | grep -q "$app" || { echo "Rustify kam nicht nach vorne"; [ -n "$state" ] && finish 1; }
+# Gegenprobe ohne den Schutzdienst.
+adb shell am start -n $app/dev.dioxus.main.MainActivity > /dev/null
+if tap "Mit Spotify anmelden"; then
+  sleep 5
+  adb shell am stopservice -n $app/app.rustify.client.LoginService
+  sleep 75
+  curl -s -m 10 "http://127.0.0.1:8898/callback?code=x&state=falsch" -o /dev/null -w "Gegenprobe ohne Schutz: %{http_code} in %{time_total}s\n"
+  adb logcat -d | grep -E "(un)?freezing $(adb shell pidof $app)" | tail -4
+  adb shell am start -n $app/dev.dioxus.main.MainActivity > /dev/null
+  sleep 4
+  tap "Abbrechen"
+fi
+alive Anmeldung
+
 tap "Ohne Konto ansehen" || finish 1
 find_text "Zuletzt geh" || finish 1
 shot 2-demo

@@ -14,12 +14,22 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::TcpListener,
+    sync::{Mutex, mpsc},
+    task::{JoinHandle, JoinSet},
 };
 use url::Url;
 
 pub const REDIRECT_URI: &str = "http://127.0.0.1:8898/callback";
 const PORT: u16 = 8898;
 const ACCOUNTS: &str = "https://accounts.spotify.com";
+/// So lange bleibt eine Anmeldung offen, genug für Passwort-Reset oder Code per E-Mail.
+const LOGIN_TIME: Duration = Duration::from_secs(600);
+/// Öffnet auf Android die App wieder, falls sie nicht von selbst nach vorne kommt.
+const BACK: &str = if cfg!(target_os = "android") {
+    "<a href='intent://open#Intent;scheme=rustify;package=app.rustify.client;end'>Zurück zu Rustify</a>"
+} else {
+    ""
+};
 
 pub const SCOPES: &[&str] = &[
     // Abspielen direkt in Rustify; das Web Playback SDK verlangt alle drei.
@@ -54,14 +64,24 @@ fn challenge(verifier: &str) -> String {
     URL_SAFE_NO_PAD.encode(Sha256::digest(verifier))
 }
 
+type Outcome = std::result::Result<String, String>;
+
 /// Ein laufender Anmeldevorgang.
 pub struct Login {
     client_id: String,
     verifier: String,
     state: String,
     redirect_uri: String,
-    listener: TcpListener,
     pub url: String,
+    /// Der kleine Server für den Rückruf. Er läuft unabhängig von der Oberfläche.
+    server: JoinHandle<()>,
+    result: Mutex<mpsc::Receiver<Outcome>>,
+}
+
+impl Drop for Login {
+    fn drop(&mut self) {
+        self.server.abort();
+    }
 }
 
 impl Login {
@@ -88,55 +108,23 @@ impl Login {
             ],
         )?
         .into();
-        Ok(Self { client_id: client_id.into(), verifier, state, redirect_uri, listener, url })
+        let (tx, rx) = mpsc::channel(1);
+        let server = tokio::spawn(serve(listener, state.clone(), tx));
+        Ok(Self { client_id: client_id.into(), verifier, state, redirect_uri, url, server, result: Mutex::new(rx) })
     }
 
     /// Wartet auf den Rückruf aus dem Browser und liefert den Code.
     pub async fn wait(&self) -> Result<String> {
-        tokio::time::timeout(Duration::from_secs(300), async {
-            loop {
-                let (mut sock, _) = self.listener.accept().await?;
-                let read = tokio::time::timeout(Duration::from_secs(5), read_target(&mut sock));
-                let Ok(Ok(target)) = read.await else { continue };
-                // Favicon-Anfragen und Fremdes ignorieren, nur unser `state` zählt.
-                let outcome = match self.parse(&format!("http://127.0.0.1{target}")) {
-                    Ok(o) => o,
-                    Err(_) => {
-                        respond(&mut sock, "404 Not Found", "Nicht gefunden", "").await;
-                        continue;
-                    }
-                };
-                let (title, text) = match &outcome {
-                    Ok(_) => ("Du bist angemeldet", "Du kannst dieses Fenster schließen und zu Rustify zurückkehren."),
-                    Err(_) => ("Anmeldung abgebrochen", "Kehre zu Rustify zurück und versuche es noch einmal."),
-                };
-                respond(&mut sock, "200 OK", title, text).await;
-                return outcome.map_err(|e| anyhow!(e));
-            }
-        })
-        .await
-        .context("Zeitüberschreitung: Die Anmeldung wurde nicht abgeschlossen.")?
+        let mut result = self.result.lock().await;
+        let outcome = tokio::time::timeout(LOGIN_TIME, result.recv())
+            .await
+            .context("Zeitüberschreitung: Die Anmeldung wurde nicht abgeschlossen.")?;
+        outcome.context("Die Anmeldung wurde unterbrochen. Versuche es noch einmal.")?.map_err(|e| anyhow!(e))
     }
 
     /// Für den Fall, dass der Browser nicht zurückfindet: eingefügte Adresse auswerten.
     pub fn code_from_url(&self, pasted: &str) -> Result<String> {
-        self.parse(pasted.trim())?.map_err(|e| anyhow!(e))
-    }
-
-    /// Äußerer Fehler: gehört nicht zu diesem Vorgang. Innerer: Spotify meldet Abbruch.
-    fn parse(&self, url: &str) -> Result<Result<String, String>> {
-        let url = Url::parse(url).context("Das ist keine gültige Adresse.")?;
-        let get = |k: &str| url.query_pairs().find(|(q, _)| q == k).map(|(_, v)| v.into_owned());
-        if get("state").as_deref() != Some(self.state.as_str()) {
-            bail!("Diese Adresse gehört nicht zur aktuellen Anmeldung.");
-        }
-        if let Some(e) = get("error") {
-            return Ok(Err(match e.as_str() {
-                "access_denied" => "Du hast den Zugriff bei Spotify abgelehnt.".into(),
-                _ => format!("Spotify meldet: {e}"),
-            }));
-        }
-        get("code").map(Ok).context("In der Adresse fehlt der Code.")
+        parse(pasted.trim(), &self.state)?.map_err(|e| anyhow!(e))
     }
 
     pub async fn finish(&self, http: &reqwest::Client, code: &str) -> Result<Token> {
@@ -154,6 +142,46 @@ impl Login {
         )
         .await
         .map_err(Into::into)
+    }
+}
+
+/// Äußerer Fehler: gehört nicht zu diesem Vorgang. Innerer: Spotify meldet Abbruch.
+fn parse(url: &str, state: &str) -> Result<Outcome> {
+    let url = Url::parse(url).context("Das ist keine gültige Adresse.")?;
+    let get = |k: &str| url.query_pairs().find(|(q, _)| q == k).map(|(_, v)| v.into_owned());
+    if get("state").as_deref() != Some(state) {
+        bail!("Diese Adresse gehört nicht zur aktuellen Anmeldung.");
+    }
+    if let Some(e) = get("error") {
+        return Ok(Err(match e.as_str() {
+            "access_denied" => "Du hast den Zugriff bei Spotify abgelehnt.".into(),
+            _ => format!("Spotify meldet: {e}"),
+        }));
+    }
+    get("code").map(Ok).context("In der Adresse fehlt der Code.")
+}
+
+/// Browser öffnen gern vorab Verbindungen, über die erst einmal nichts kommt. Deshalb
+/// bekommt jede ihre eigene Aufgabe, sonst müsste der echte Rückruf darauf warten.
+async fn serve(listener: TcpListener, state: String, tx: mpsc::Sender<Outcome>) {
+    let mut open = JoinSet::new();
+    while let Ok((mut sock, _)) = listener.accept().await {
+        let (state, tx) = (state.clone(), tx.clone());
+        open.spawn(async move {
+            let read = tokio::time::timeout(Duration::from_secs(30), read_target(&mut sock));
+            let Ok(Ok(target)) = read.await else { return };
+            // Favicon-Anfragen und Fremdes ignorieren, nur unser `state` zählt.
+            let Ok(outcome) = parse(&format!("http://127.0.0.1{target}"), &state) else {
+                return respond(&mut sock, "404 Not Found", "Nicht gefunden", "").await;
+            };
+            let (title, text) = match &outcome {
+                Ok(_) => ("Du bist angemeldet", "Du kannst dieses Fenster schließen und zu Rustify zurückkehren."),
+                Err(_) => ("Anmeldung abgebrochen", "Kehre zu Rustify zurück und versuche es noch einmal."),
+            };
+            respond(&mut sock, "200 OK", title, text).await;
+            let _ = tx.try_send(outcome);
+        });
+        while open.try_join_next().is_some() {}
     }
 }
 
@@ -179,8 +207,10 @@ async fn respond(sock: &mut tokio::net::TcpStream, status: &str, title: &str, te
         "<!doctype html><html lang=de><meta charset=utf-8><meta name=viewport content='width=device-width'>\
          <title>Rustify</title><style>body{{margin:0;min-height:100vh;display:grid;place-items:center;\
          font:17px/1.5 system-ui;color:#f6efec;background:radial-gradient(circle at 25% 20%,#7a3322,#17101a 60%)}}\
-         main{{padding:40px;max-width:26rem}}h1{{margin:0 0 8px;font-size:28px}}p{{margin:0;opacity:.8}}</style>\
-         <main><h1>{title}</h1><p>{text}</p></main></html>"
+         main{{padding:40px;max-width:26rem}}h1{{margin:0 0 8px;font-size:28px}}p{{margin:0;opacity:.8}}\
+         a{{display:inline-block;margin-top:24px;padding:14px 24px;border-radius:99px;background:#ff8a5c;color:#17101a;\
+         font-weight:600;text-decoration:none}}</style>\
+         <main><h1>{title}</h1><p>{text}</p>{BACK}</main></html>"
     );
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -279,7 +309,10 @@ mod tests {
     async fn callback_ignores_strangers_and_returns_code() {
         let login = Login::start("abc", "/callback", &["streaming"]).await.unwrap();
         assert!(login.url.contains("code_challenge_method=S256"));
-        let addr = login.listener.local_addr().unwrap();
+        let addr = Url::parse(&login.redirect_uri).unwrap().socket_addrs(|| None).unwrap()[0];
+        // Eine stumme Verbindung, wie Browser sie vorab öffnen, darf nichts aufhalten.
+        let _silent = tokio::net::TcpStream::connect(addr).await.unwrap();
+        let begin = std::time::Instant::now();
         let good = format!("GET /callback?code=GEHEIM&state={} HTTP/1.1\r\n\r\n", login.state);
         let client = tokio::spawn(async move {
             for req in ["GET /favicon.ico HTTP/1.1\r\n\r\n", "GET /callback?code=x&state=falsch HTTP/1.1\r\n\r\n", &good] {
@@ -292,6 +325,7 @@ mod tests {
         });
         assert_eq!(login.wait().await.unwrap(), "GEHEIM");
         client.await.unwrap();
+        assert!(begin.elapsed() < Duration::from_secs(3));
         let denied = format!("http://127.0.0.1/callback?error=access_denied&state={}", login.state);
         assert!(login.code_from_url(&denied).unwrap_err().to_string().contains("abgelehnt"));
         assert!(login.code_from_url("quatsch").is_err());

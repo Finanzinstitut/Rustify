@@ -43,9 +43,11 @@ pub fn LoginPage() -> Element {
             match Login::start(&id, "/callback", auth::SCOPES).await {
                 Ok(l) => {
                     let l = Rc::new(l);
-                    app.open_browser(&l.url);
+                    app.open_login(&l.url);
                     login.set(Some(l.clone()));
-                    match l.wait().await {
+                    let code = l.wait().await;
+                    app.close_login(code.is_ok());
+                    match code {
                         Ok(code) => finish(l, code).await,
                         Err(e) => {
                             app.error(e);
@@ -62,6 +64,7 @@ pub fn LoginPage() -> Element {
         if let Some(t) = task.write().take() {
             t.cancel();
         }
+        app.close_login(false);
         login.set(None);
         pasted.set(String::new());
     };
@@ -74,7 +77,7 @@ pub fn LoginPage() -> Element {
                     h1 { "Weiter im Browser" }
                     p { "Melde dich dort bei Spotify an und bestätige den Zugriff. Rustify macht danach von selbst weiter." }
                     div { class: "row",
-                        button { class: "pill", onclick: { let l = l.clone(); move |_| app.open_browser(&l.url) }, Ic { icon: Icon::ExternalLink, size: 16 } "Browser erneut öffnen" }
+                        button { class: "pill", onclick: { let l = l.clone(); move |_| app.open_login(&l.url) }, Ic { icon: Icon::ExternalLink, size: 16 } "Browser erneut öffnen" }
                         button { class: "pill", onclick: move |_| cancel(), "Abbrechen" }
                     }
                     details {
@@ -88,6 +91,7 @@ pub fn LoginPage() -> Element {
                                         if let Some(t) = task.write().take() {
                                             t.cancel();
                                         }
+                                        app.close_login(false);
                                         spawn(finish(l.clone(), code));
                                     }
                                     Err(e) => app.error(e),

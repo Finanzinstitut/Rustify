@@ -255,6 +255,22 @@ impl App {
         }
     }
 
+    /// Anmeldung im Browser. Danach immer [`Self::close_login`] aufrufen.
+    pub fn open_login(self, url: &str) {
+        #[cfg(target_os = "android")]
+        if let Err(e) = crate::android::open_login(url) {
+            log::warn!("Anmeldung öffnen: {e}");
+            self.open_browser(url);
+        }
+        #[cfg(not(target_os = "android"))]
+        self.open_browser(url);
+    }
+
+    pub fn close_login(self, _back: bool) {
+        #[cfg(target_os = "android")]
+        crate::android::close_login(_back);
+    }
+
     // ── Konto ──────────────────────────────────────────────────────────────
     pub fn login_with(mut self, client: Client) {
         self.nav.set(Nav::default());
@@ -355,8 +371,10 @@ impl App {
 
     async fn engine_login(self) -> anyhow::Result<String> {
         let login = librespot::begin_login().await?;
-        self.open_browser(&login.url);
-        let code = login.wait().await?;
+        self.open_login(&login.url);
+        let code = login.wait().await;
+        self.close_login(code.is_ok());
+        let code = code?;
         Ok(login.finish(&crate::api::http_client(), &code).await?.access_token)
     }
 
