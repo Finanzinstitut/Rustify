@@ -134,7 +134,7 @@ pub fn data_dir() -> PathBuf {
     .clone()
 }
 
-fn load<T: DeserializeOwned>(name: &str) -> Option<T> {
+pub fn load<T: DeserializeOwned>(name: &str) -> Option<T> {
     let raw = fs::read(data_dir().join(name)).ok()?;
     serde_json::from_slice(&raw).map_err(|e| log::warn!("{name} ist unlesbar: {e}")).ok()
 }
@@ -155,6 +155,12 @@ fn store<T: Serialize>(name: &str, value: &T) -> anyhow::Result<()> {
     opts.open(&tmp)?.write_all(&serde_json::to_vec_pretty(value)?)?;
     fs::rename(tmp, dir.join(name))?;
     Ok(())
+}
+
+pub fn save<T: Serialize>(name: &str, value: &T) {
+    if let Err(e) = store(name, value) {
+        log::error!("{name} nicht gespeichert: {e}");
+    }
 }
 
 pub fn load_settings() -> Settings {

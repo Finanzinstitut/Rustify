@@ -4,6 +4,8 @@ use crate::{
     api::{ApiError, Client, Res},
     config::{self, Player, Settings},
     engine::{self, Engine, WebEvent, librespot},
+    extras::{Cut, Sleep},
+    memory::{Memory, Stats},
     model::*,
 };
 use dioxus::{
@@ -34,6 +36,10 @@ pub enum Route {
     Library(Tab),
     Liked,
     SavedEpisodes,
+    /// Gemerkte Stellen in Titeln
+    Moments,
+    /// Rückblick auf die eigenen Hörzeiten
+    Stats,
     Playlist(String),
     Album(String),
     Artist(String),
@@ -59,7 +65,7 @@ impl Route {
         match self {
             Route::Home => Some(0),
             Route::Search => Some(1),
-            Route::Library(_) | Route::Liked | Route::SavedEpisodes => Some(2),
+            Route::Library(_) | Route::Liked | Route::SavedEpisodes | Route::Moments | Route::Stats => Some(2),
             Route::Settings => Some(3),
             _ => None,
         }
@@ -129,6 +135,7 @@ pub enum Overlay {
     NowPlaying,
     Lyrics,
     Devices,
+    Sleep,
     /// Aktionen zu einem Titel, optional mit der eigenen Playlist, in der er steht.
     TrackMenu(Track, Option<String>),
     AddToPlaylist(Track),
@@ -159,6 +166,12 @@ pub struct App {
     /// Ersatzbilder für Playlists, deren eigenes Bild fehlt oder nicht lädt.
     covers: Signal<HashMap<String, Vec<String>>>,
     pub toast: Signal<Option<Toast>>,
+    pub memory: Signal<Memory>,
+    pub stats: Signal<Stats>,
+    pub utc_offset: Signal<i64>,
+    pub sleep: Signal<Option<Sleep>>,
+    pub sleep_runs: Signal<bool>,
+    pub cut: Signal<Option<Cut>>,
     pub user: Signal<Option<User>>,
     pub playlists: Signal<Vec<Playlist>>,
     pub saved: Signal<HashMap<String, bool>>,
@@ -166,7 +179,7 @@ pub struct App {
     /// Wann `player` zuletzt gesetzt wurde, Grundlage für die Hochrechnung der Position.
     pub synced: Signal<Instant>,
     /// Zählt Befehle hoch; Antworten auf ältere Abfragen werden verworfen.
-    epoch: Signal<u64>,
+    pub epoch: Signal<u64>,
     pub engine: Signal<Option<Engine>>,
     pub engine_busy: Signal<bool>,
     web: Signal<Option<Eval>>,
@@ -198,6 +211,12 @@ pub fn use_app_provider() -> App {
         overlay: use_signal(Overlay::default),
         covers: use_signal(HashMap::new),
         toast: use_signal(|| None),
+        memory: use_signal(Memory::default),
+        stats: use_signal(Stats::default),
+        utc_offset: use_signal(|| 0),
+        sleep: use_signal(|| None),
+        sleep_runs: use_signal(|| false),
+        cut: use_signal(|| None),
         user: use_signal(|| None),
         playlists: use_signal(Vec::new),
         saved: use_signal(HashMap::new),
@@ -218,6 +237,7 @@ pub fn use_app_provider() -> App {
     };
     use_context_provider(|| app);
     use_future(move || app.poll_player());
+    use_future(move || app.count_listening());
     #[cfg(target_os = "android")]
     app.sync_notification();
     use_effect(move || {
@@ -336,6 +356,11 @@ impl App {
     }
 
     pub fn logout(mut self) {
+        self.save_stats();
+        self.set_sleep(None);
+        self.cut.set(None);
+        self.memory.set(Memory::default());
+        self.stats.set(Stats::default());
         if !self.api().is_demo() {
             config::clear_credentials();
         }
@@ -357,7 +382,10 @@ impl App {
         let api = self.api();
         self.poke();
         match api.me().await {
-            Ok(u) => self.user.set(Some(u)),
+            Ok(u) => {
+                self.user.set(Some(u));
+                self.load_memory();
+            }
             Err(e) => {
                 let stop = matches!(e, ApiError::LoggedOut | ApiError::NotRegistered);
                 self.fail(e);
@@ -690,6 +718,49 @@ impl App {
                 }
             },
         );
+    }
+
+    /// Spielt einen einzelnen Titel ab einer Stelle.
+    pub fn play_at(self, t: Track, ms: u64) {
+        let uri = t.uri.clone();
+        self.command(
+            move |p| {
+                p.item = Some(t);
+                p.progress_ms = ms;
+                p.is_playing = true;
+            },
+            move |api| async move {
+                let dev = self.target(api.clone()).await?;
+                api.play_at(&uri, ms, dev.as_deref()).await
+            },
+        );
+    }
+
+    /// Spielt gerade der Web-Player in Rustify selbst?
+    pub fn web_active(&self) -> bool {
+        let engine = self.engine.peek();
+        let Some(Engine::Web { device_id }) = engine.as_ref() else { return false };
+        self.player.peek().as_ref().and_then(|p| p.device.as_ref()).is_some_and(|d| d.id == *device_id)
+    }
+
+    /// Pausiert ohne Umweg über das Netz, wenn die Musik aus Rustify kommt.
+    pub fn halt(self) {
+        if self.web_active() {
+            document::eval("window.rustifyPlayer?.pause()");
+            self.command(|p| p.is_playing = false, |_| async { Ok(()) });
+        } else if *self.playing.peek() {
+            self.toggle();
+        }
+    }
+
+    /// Wie `seek`, in Rustify selbst aber ohne Umweg über das Netz.
+    pub fn jump(self, ms: u64) {
+        if self.web_active() {
+            document::eval(&format!("window.rustifyPlayer?.seek({ms})"));
+            self.command(move |p| p.progress_ms = ms, |_| async { Ok(()) });
+        } else {
+            self.seek(ms);
+        }
     }
 
     pub fn play_context(self, uri: String) {

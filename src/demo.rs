@@ -382,6 +382,9 @@ impl Demo {
                     self.context.clear();
                     self.jump(0);
                 }
+                if let Some(ms) = body["position_ms"].as_u64() {
+                    self.progress = ms;
+                }
                 self.playing = true;
             }
             "pause" => self.playing = false,

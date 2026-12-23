@@ -67,7 +67,7 @@ impl User {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Artist {
     #[serde(default, deserialize_with = "nullable")]
     pub id: String,
@@ -80,7 +80,7 @@ pub struct Artist {
     pub genres: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Album {
     #[serde(default, deserialize_with = "nullable")]
     pub id: String,
@@ -112,7 +112,7 @@ impl Album {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Show {
     #[serde(default, deserialize_with = "nullable")]
     pub id: String,
@@ -129,7 +129,7 @@ pub struct Show {
     pub total_episodes: u32,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ResumePoint {
     #[serde(default, deserialize_with = "nullable")]
     pub fully_played: bool,
@@ -138,7 +138,7 @@ pub struct ResumePoint {
 }
 
 /// Ein abspielbarer Eintrag: Song oder Podcast-Folge.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Track {
     #[serde(default, deserialize_with = "nullable")]
     pub id: String,

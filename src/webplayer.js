@@ -3,6 +3,14 @@
 const old = window.rustifyPlayer;
 if (old) { old.disconnect(); window.rustifyPlayer = null; }
 const send = (kind, data = {}) => dioxus.send({ kind, ...data });
+// Für den Sleep-Timer: leiser werden, mit 1 zurück zur eingestellten Lautstärke.
+window.rustifyFade = async (gain) => {
+  const p = window.rustifyPlayer;
+  if (!p) return;
+  window.rustifyVolume ??= await p.getVolume();
+  await p.setVolume(window.rustifyVolume * gain);
+  if (gain === 1) window.rustifyVolume = null;
+};
 const waiting = [];
 const launch = () => {
   const p = new Spotify.Player({

@@ -423,6 +423,63 @@ button.ly-line:hover{color:rgba(248,241,238,.75)}
 /* Auch bei reduzierter Bewegung sollen die Buchstaben mitlaufen, nur ohne Leuchten */
 @media (prefers-reduced-motion:reduce){.ly-word i{animation-name:sing-calm;animation-duration:1ms!important}}
 @keyframes sing-calm{to{color:#fff}}
+/* Verlauf, gemerkte Stellen */
+.recents{display:grid;gap:2px}
+.recent{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px;border-radius:14px;transition:background .12s;animation:enter-small .4s var(--out) backwards}
+.recent:hover{background:var(--lift)}
+.recent:nth-child(2){animation-delay:32ms}.recent:nth-child(3){animation-delay:64ms}.recent:nth-child(4){animation-delay:96ms}.recent:nth-child(5){animation-delay:128ms}.recent:nth-child(n+6){animation-delay:160ms}
+.recent .chip{min-height:30px;padding:0 11px;font-size:13px;font-variant-numeric:tabular-nums}
+
+/* Werkzeuge im Player */
+.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.tool{display:grid;justify-items:center;gap:6px;padding:12px 4px 10px;border-radius:18px;background:rgba(255,255,255,.08);border:1px solid var(--line);font-size:12.5px;font-weight:500;color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
+.tool:hover{color:var(--ink);background:rgba(255,255,255,.14)}
+.tool .ic{color:var(--ink)}
+.tool.on{color:var(--ink);border-color:var(--a)}
+.tool.on .ic{color:var(--a);animation:pop .4s var(--spring)}
+.marks{display:flex;flex-wrap:wrap;gap:8px}
+.mark{padding:0;gap:0;font-variant-numeric:tabular-nums;animation:pop .32s var(--spring)}
+.mark button{display:flex;align-items:center;gap:6px;height:34px;padding:0 4px 0 12px}
+.mark button+button{padding:0 11px 0 6px;color:var(--dim)}
+.seek{position:relative}
+.cut{position:absolute;top:0;height:20px;border-radius:5px;background:color-mix(in srgb,var(--b) 45%,transparent);border:1px solid var(--b);pointer-events:none}
+.swipe{touch-action:pan-y}
+.mini.swipe{touch-action:none}
+
+/* Sleep-Timer */
+.sleep-now{display:grid;justify-items:center;gap:12px;padding:8px 0 20px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+.sleep-now>.ic{color:var(--a)}
+.sleep-now time{font:700 46px/1 Bricolage,system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.sleep-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0 8px}
+.pill.wide{width:100%}
+.sleep-own{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;align-items:center;margin-top:18px}
+.sleep-own .pill{min-width:148px;font-variant-numeric:tabular-nums}
+
+/* Rückblick */
+.facts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fact{display:grid;gap:4px;padding:18px;border-radius:20px}
+.fact b{font:650 23px/1.1 Bricolage,system-ui,sans-serif}
+.fact span{color:var(--dim);font-size:13.5px}
+.week{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;padding:20px 18px 14px;border-radius:var(--r)}
+.day{display:grid;gap:8px;justify-items:center;font-size:13px;color:var(--dim)}
+.day .bar{width:100%;max-width:44px;height:120px;border-radius:10px;background:rgba(255,255,255,.07);display:flex;align-items:flex-end;overflow:hidden}
+.day .bar i{width:100%;border-radius:10px;background:linear-gradient(var(--a),var(--b));transform-origin:bottom;animation:grow .7s var(--out) backwards}
+.day.today{color:var(--ink);font-weight:600}
+@keyframes grow{from{transform:scaleY(0)}}
+.ranks{display:grid;gap:8px}
+.ranks li{position:relative;display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;gap:8px;min-height:48px;padding:0 16px 0 10px;border-radius:14px;background:rgba(255,255,255,.06);overflow:hidden}
+.ranks li>i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,color-mix(in srgb,var(--b) 45%,transparent),color-mix(in srgb,var(--a) 45%,transparent));transform-origin:left;animation:grow-x .8s var(--out) backwards}
+@keyframes grow-x{from{transform:scaleX(0)}}
+.ranks li>:not(i){position:relative}
+.ranks em{font-style:normal;text-align:center;color:var(--dim)}
+.ranks b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ranks span{color:var(--dim);font-size:13.5px}
+@media (max-width:720px){
+  .facts{grid-template-columns:1fr 1fr}
+  .fact:first-child{grid-column:1/-1}
+  .fact{padding:15px}
+}
+
 /* Mit Tastatur zählt jeder Pixel, die Leiste macht Platz */
 html[data-kb]{--sab:0px!important}
 html[data-kb] .dock{display:none}

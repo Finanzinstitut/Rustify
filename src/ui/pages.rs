@@ -86,6 +86,14 @@ pub fn Home() -> Element {
                 Ic { icon: Icon::Mic, size: 22 }
                 b { "Gemerkte Folgen" }
             }
+            button { class: "tile glass", onclick: move |_| app.surprise(),
+                Ic { icon: Icon::Dices, size: 22 }
+                b { "Überrasch mich" }
+            }
+            button { class: "tile glass", onclick: move |_| app.open(Route::Stats),
+                Ic { icon: Icon::ChartColumn, size: 22 }
+                b { "Dein Rückblick" }
+            }
             for p in app.playlists.read().iter().take(4).cloned() {
                 button { key: "{p.id}", class: "tile glass",
                     onclick: { let id = p.id.clone(); move |_| app.open(Route::Playlist(id.clone())) },
@@ -167,24 +175,26 @@ pub fn Search() -> Element {
     rsx! {
         div { class: "searchbar glass",
             Ic { icon: Icon::Search, size: 22 }
-            input {
-                key: "{cleared}",
-                r#type: "text",
-                placeholder: "Songs, Künstler, Alben, Podcasts",
-                "aria-label": "Suche",
-                autocomplete: "off",
-                spellcheck: "false",
-                initial_value: query.peek().clone(),
-                oninput: move |e| query.set(e.value()),
-                onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+            // Schlüssel wirken nur in Listen: Ein neuer Wert legt ein leeres Feld an.
+            for n in [cleared()] {
+                input {
+                    key: "{n}",
+                    r#type: "text",
+                    placeholder: "Songs, Künstler, Alben, Podcasts",
+                    "aria-label": "Suche",
+                    autocomplete: "off",
+                    spellcheck: "false",
+                    initial_value: query.peek().clone(),
+                    oninput: move |e| query.set(e.value()),
+                    onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                }
             }
             if !query.read().is_empty() {
-                button { class: "icon", "aria-label": "Suche leeren", onclick: move |_| { query.set(String::new()); *cleared.write() += 1; }, Ic { icon: Icon::X } }
+                button { class: "icon", "aria-label": "Suche leeren", onclick: move |_| { query.set(String::new()); kind.set(""); *cleared.write() += 1; }, Ic { icon: Icon::X } }
             }
         }
         if q.is_empty() {
-            Empty { icon: Icon::Sparkles, title: "Der ganze Katalog, ein Feld",
-                text: "Tippe einen Titel, Namen oder ein Thema ein. Gesucht wird in allen Songs und Podcasts von Spotify." }
+            super::extras::Recents {}
         } else {
             div { class: "chips", role: "group", "aria-label": "Suchbereich",
                 for (k, label) in KINDS {
@@ -339,6 +349,8 @@ pub fn Library(tab: Tab) -> Element {
                 div { class: "tiles",
                     button { class: "tile glass liked", onclick: move |_| app.open(Route::Liked), Ic { icon: Icon::Heart, size: 22, fill: true } b { "Lieblingssongs" } }
                     button { class: "tile glass", onclick: move |_| app.open(Route::SavedEpisodes), Ic { icon: Icon::Mic, size: 22 } b { "Gemerkte Folgen" } }
+                    button { class: "tile glass", onclick: move |_| app.open(Route::Moments), Ic { icon: Icon::Bookmark, size: 22 } b { "Gemerkte Stellen" } }
+                    button { class: "tile glass", onclick: move |_| app.open(Route::Stats), Ic { icon: Icon::ChartColumn, size: 22 } b { "Dein Rückblick" } }
                 }
                 Grid { cards: cards(&app.playlists.read()) }
             },
@@ -466,7 +478,9 @@ pub fn PlaylistPage(id: String) -> Element {
     let edits = use_app().edits;
     // Nach dem Entfernen eines Titels wird die Seite komplett neu aufgebaut.
     rsx! {
-        PlaylistBody { key: "{id}-{edits}", id }
+        for id in [id] {
+            PlaylistBody { key: "{id}-{edits}", id: id.clone() }
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 //! Oberfläche.
 
+mod extras;
 pub mod icons;
 mod login;
 mod lyrics;
@@ -136,6 +137,8 @@ fn Shell() -> Element {
         div { class: "shell",
             Rail {}
             // Der Schlüssel sorgt dafür, dass jede Seite frisch startet und oben beginnt.
+            // Dioxus beachtet ihn nur in Listen, daher die Schleife mit einem Eintrag.
+            for r in [r] {
             main { key: "{r:?}", class: "page {from}",
                 TopBar {}
                 match r.clone() {
@@ -149,7 +152,10 @@ fn Shell() -> Element {
                     Route::Artist(id) => rsx! { pages::ArtistPage { id } },
                     Route::Show(id) => rsx! { pages::ShowPage { id } },
                     Route::Settings => rsx! { pages::SettingsPage {} },
+                    Route::Moments => rsx! { extras::Moments {} },
+                    Route::Stats => rsx! { extras::Stats {} },
                 }
+            }
             }
             aside { class: "side glass", "aria-label": "Aktuelle Wiedergabe", player::NowPanel {} }
             div { class: "dock",
@@ -162,7 +168,7 @@ fn Shell() -> Element {
 }
 
 fn is_library(r: &Route) -> bool {
-    matches!(r, Route::Library(_) | Route::Liked | Route::SavedEpisodes)
+    matches!(r, Route::Library(_) | Route::Liked | Route::SavedEpisodes | Route::Moments | Route::Stats)
 }
 
 /// Seitenleiste auf großen Bildschirmen.

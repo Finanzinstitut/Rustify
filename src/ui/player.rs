@@ -5,6 +5,41 @@ use crate::{model::*, state::*};
 use dioxus::prelude::*;
 use std::time::Duration;
 
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Swipe {
+    Left,
+    Right,
+    Up,
+}
+
+/// Erkennt Wischgesten. Das Mitlaufen unter dem Finger übernimmt src/motion.js.
+#[derive(Clone, Copy)]
+pub struct Swiping(Signal<Option<(f64, f64)>>);
+
+pub fn use_swipe() -> Swiping {
+    Swiping(use_signal(|| None))
+}
+
+impl Swiping {
+    pub fn start(&mut self, e: &TouchEvent) {
+        let one = e.touches().first().map(|t| t.client_coordinates()).filter(|_| e.touches().len() == 1);
+        self.0.set(one.map(|c| (c.x, c.y)));
+    }
+    pub fn end(&mut self, e: &TouchEvent) -> Option<Swipe> {
+        let (x, y) = self.0.take()?;
+        let c = e.touches_changed().first()?.client_coordinates();
+        swipe_of(c.x - x, c.y - y)
+    }
+}
+
+fn swipe_of(dx: f64, dy: f64) -> Option<Swipe> {
+    match () {
+        _ if dx.abs() > 60.0 && dx.abs() > dy.abs() * 1.5 => Some(if dx < 0.0 { Swipe::Left } else { Swipe::Right }),
+        _ if dy < -40.0 && -dy > dx.abs() => Some(Swipe::Up),
+        _ => None,
+    }
+}
+
 /// Position des laufenden Titels, zweimal pro Sekunde aufgefrischt.
 pub fn use_position() -> Signal<u64> {
     let app = use_app();
@@ -33,6 +68,7 @@ pub fn Seek(duration: u64) -> Element {
     let pct = if duration > 0 { shown as f64 * 100.0 / duration as f64 } else { 0.0 };
     rsx! {
         div { class: "seek",
+            super::extras::CutMark { duration }
             input {
                 r#type: "range",
                 min: "0",
@@ -163,6 +199,7 @@ pub fn NowPanel() -> Element {
         }
     });
     let mut overlay = app.overlay;
+    let mut swipe = use_swipe();
     let Some(t) = item() else {
         return rsx! {
             div { class: "now-empty",
@@ -181,7 +218,13 @@ pub fn NowPanel() -> Element {
     rsx! {
         div { class: "now-panel",
             button {
-                class: if *app.playing.read() { "now-cover on" } else { "now-cover" },
+                class: if *app.playing.read() { "now-cover swipe on" } else { "now-cover swipe" },
+                ontouchstart: move |e| swipe.start(&e),
+                ontouchend: move |e| match swipe.end(&e) {
+                    Some(Swipe::Left) => app.next(),
+                    Some(Swipe::Right) => app.previous(),
+                    _ => {}
+                },
                 "aria-label": "Album oder Podcast öffnen",
                 onclick: move |_| {
                     if let Some(r) = to.clone() {
@@ -218,6 +261,7 @@ pub fn NowPanel() -> Element {
                     "Songtext mitlesen"
                 }
             }
+            super::extras::Tools { track: t.clone() }
             Queue {}
         }
     }
@@ -270,10 +314,18 @@ pub fn MiniPlayer() -> Element {
     let item = use_memo(move || app.player.read().as_ref()?.item.clone());
     let pos = use_position();
     let playing = *app.playing.read();
+    let mut swipe = use_swipe();
     let Some(t) = item() else { return rsx! {} };
     let pct = pos() as f64 * 100.0 / t.duration_ms.max(1) as f64;
     rsx! {
-        div { class: "mini glass",
+        div { class: "mini glass swipe",
+            ontouchstart: move |e| swipe.start(&e),
+            ontouchend: move |e| match swipe.end(&e) {
+                Some(Swipe::Left) => app.next(),
+                Some(Swipe::Right) => app.previous(),
+                Some(Swipe::Up) => overlay.set(Overlay::NowPlaying),
+                None => {}
+            },
             button { class: "mini-main", "aria-label": "Player öffnen", onclick: move |_| overlay.set(Overlay::NowPlaying),
                 CoverUrl { urls: t.covers(88), size: 44 }
                 for t in [t.clone()] {
@@ -289,5 +341,19 @@ pub fn MiniPlayer() -> Element {
             button { class: "icon", "aria-label": "Weiter", onclick: move |_| app.next(), Ic { icon: Icon::SkipForward, size: 22 } }
             i { class: "mini-bar", style: "transform:scaleX({pct / 100.0:.4})" }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn swipes_need_a_clear_direction() {
+        assert_eq!(swipe_of(-90.0, 10.0), Some(Swipe::Left));
+        assert_eq!(swipe_of(90.0, -20.0), Some(Swipe::Right));
+        assert_eq!(swipe_of(5.0, -70.0), Some(Swipe::Up));
+        assert_eq!(swipe_of(20.0, 5.0), None);
+        assert_eq!(swipe_of(70.0, 68.0), None);
     }
 }

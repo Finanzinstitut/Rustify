@@ -28,6 +28,7 @@ pub fn Overlays() -> Element {
         Overlay::NowPlaying => rsx! { FullPlayer {} },
         Overlay::Lyrics => rsx! { super::lyrics::LyricsView {} },
         Overlay::Devices => rsx! { Sheet { title: "Wo soll es laufen?", Devices {} } },
+        Overlay::Sleep => rsx! { Sheet { title: "Sleep-Timer", super::extras::SleepTimer {} } },
         Overlay::TrackMenu(track, playlist) => rsx! {
             Sheet { title: track.name.clone(), TrackMenu { track, playlist } }
         },

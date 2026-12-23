@@ -443,6 +443,11 @@ impl Client {
     pub async fn play_uris(&self, uris: &[String], device: Option<&str>) -> Res<()> {
         self.player_cmd(Method::PUT, "play", vec![], Some(json!({"uris": uris})), device).await
     }
+    /// Ein einzelner Titel ab einer bestimmten Stelle.
+    pub async fn play_at(&self, uri: &str, ms: u64, device: Option<&str>) -> Res<()> {
+        let body = json!({"uris": [uri], "position_ms": ms});
+        self.player_cmd(Method::PUT, "play", vec![], Some(body), device).await
+    }
     pub async fn resume(&self, device: Option<&str>) -> Res<()> {
         self.player_cmd(Method::PUT, "play", vec![], None, device).await
     }

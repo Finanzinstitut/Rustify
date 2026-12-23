@@ -15,6 +15,10 @@ Bibliothek. Rustify ist unabhängig, gehört nicht zu Spotify und hat ein eigene
 - Sammlung mit Lieblingssongs, Playlists, Alben, Künstlern, Podcasts und gemerkten Folgen
 - Playlists anlegen, füllen und leeren
 - Player mit Warteschlange, Zufall, Wiederholung, Lautstärke und Gerätewahl
+- Suchverlauf mit dem, was zuletzt angetippt wurde
+- Sleep-Timer, der die Musik langsam ausblendet, nach Zeit oder am Ende des Titels
+- Stellen in Songs und Folgen merken und direkt dorthin springen, Abschnitte als Schleife wiederholen
+- Rückblick auf die eigenen Hörzeiten, jederzeit und nur auf dem Gerät gespeichert
 - Hintergrund, der die Farben des laufenden Covers annimmt, und vier Akzentfarben
 - Demo-Modus mit erfundenen Inhalten, ohne Konto und ohne Ton
 

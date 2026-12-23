@@ -1,7 +1,7 @@
 //! Wiederverwendbare Bausteine.
 
 use super::icons::{Ic, Icon};
-use crate::{api::Res, model::*, state::*};
+use crate::{api::Res, memory::Recent, model::*, state::*};
 use dioxus::prelude::*;
 use std::future::Future;
 
@@ -126,6 +126,20 @@ pub struct CardData {
     pub icon: Icon,
 }
 
+impl From<CardData> for Recent {
+    fn from(c: CardData) -> Self {
+        let kind = match split_uri(&c.uri).map(|(k, _)| k) {
+            Some("album") => "Album",
+            Some("playlist") => "Playlist",
+            Some("show") => "Podcast",
+            // Hier steht die Art schon in der zweiten Zeile.
+            _ => "",
+        };
+        let sub = [kind, c.sub.as_str()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+        Self { uri: c.uri, title: c.title, sub, images: c.images, round: c.round, track: None }
+    }
+}
+
 impl From<Album> for CardData {
     fn from(a: Album) -> Self {
         let sub = match a.year() {
@@ -175,8 +189,9 @@ pub fn Card(data: CardData) -> Element {
             button {
                 class: "card-main",
                 onclick: {
-                    let uri = uri.clone();
+                    let (uri, data) = (uri.clone(), data.clone());
                     move |_| {
+                        app.visited(data.clone());
                         if let Some(r) = Route::from_uri(&uri) {
                             app.open(r)
                         }
@@ -190,7 +205,13 @@ pub fn Card(data: CardData) -> Element {
             button {
                 class: if on { "card-play on" } else { "card-play" },
                 "aria-label": if on { "Pause: {data.title}" } else { "Abspielen: {data.title}" },
-                onclick: move |_| app.play_context(uri.clone()),
+                onclick: {
+                    let data = data.clone();
+                    move |_| {
+                        app.visited(data.clone());
+                        app.play_context(uri.clone())
+                    }
+                },
                 Ic { icon: if on { Icon::Pause } else { Icon::Play }, size: 15 }
             }
         }
@@ -310,6 +331,7 @@ pub fn TrackList(
                             let source = source.clone();
                             let uri = t.uri.clone();
                             move |_| {
+                                app.visited(&all.peek()[i]);
                                 if app.now_uri.peek().as_ref() == Some(&uri) {
                                     app.toggle()
                                 } else {
@@ -406,6 +428,7 @@ pub fn EpisodeList(episodes: Vec<Track>, source: Source, #[props(default)] show_
                                     let source = source.clone();
                                     let uri = t.uri.clone();
                                     move |_| {
+                                        app.visited(&all.peek()[i]);
                                         if app.now_uri.peek().as_ref() == Some(&uri) {
                                             app.toggle()
                                         } else {

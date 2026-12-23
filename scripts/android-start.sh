@@ -101,6 +101,13 @@ if tap "Suche"; then
   adb shell input tap 540 420
   sleep 6
   shot 2b-tastatur
+  # Das X muss auch das Suchwort entfernen.
+  adb shell input text Nacht
+  sleep 5
+  shot 2c-suche
+  tap "Suche leeren" && sleep 4 && shot 2d-geleert
+  find_text "Der ganze Katalog" || finish 1
+  grep -q 'text="Nacht"' "$out/ui.xml" && { echo "Suchwort steht noch im Feld"; finish 1; }
   adb shell dumpsys input_method | grep -m1 -o "mInputShown=[a-z]*"
   adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent 4
   sleep 3
@@ -115,7 +122,17 @@ find_text "Zuletzt geh" || finish 1
 
 # Songtext öffnen. Während der Wiedergabe ändert sich die Anzeige ständig, dann kann
 # uiautomator sie nicht auslesen. Deshalb die Stellen vorher suchen, solange nichts läuft.
-tap "Player öffnen" || finish 1
+find_text "Player öffnen" || finish 1
+player=$at
+# Wischen auf dem kleinen Player: nach links weiter, nach rechts zurück.
+y=${at#* }
+adb shell input swipe 700 "$y" 250 "$y" 250
+sleep 3
+shot 2e-gewischt
+find_text "Langsam zur" || finish 1
+adb shell input swipe 250 "$y" 700 "$y" 250
+sleep 3
+adb shell input tap $player
 find_text "Songtext mitlesen" || finish 1
 lyrics=$at
 # Der große Abspielknopf liegt mittig auf Höhe von „Zurück“. Nach „Abspielen“ zu suchen

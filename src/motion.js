@@ -18,4 +18,24 @@ if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       [{ boxShadow: "0 0 0 0 var(--a)", opacity: 1 }, { boxShadow: "0 0 0 14px transparent", opacity: 1 }],
       { duration: 460, easing: spring });
   }, true);
+  // Cover und kleiner Player folgen dem Finger und federn zurück.
+  let drag = null;
+  document.addEventListener("touchstart", (e) => {
+    const el = e.touches.length === 1 && e.target.closest && e.target.closest(".swipe");
+    drag = el ? { el, x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+  }, { passive: true, capture: true });
+  document.addEventListener("touchmove", (e) => {
+    if (!drag) return;
+    const dx = e.touches[0].clientX - drag.x, dy = e.touches[0].clientY - drag.y;
+    if (Math.abs(dx) > Math.abs(dy)) drag.el.style.translate = `${dx * 0.45}px`;
+  }, { passive: true, capture: true });
+  const release = () => {
+    if (!drag) return;
+    const { el } = drag, from = el.style.translate;
+    drag = null;
+    el.style.translate = "";
+    if (from) el.animate([{ translate: from }, { translate: "0px" }], { duration: 380, easing: "cubic-bezier(.2,1.35,.4,1)" });
+  };
+  document.addEventListener("touchend", release, true);
+  document.addEventListener("touchcancel", release, true);
 }
