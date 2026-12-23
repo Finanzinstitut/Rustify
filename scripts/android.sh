@@ -13,12 +13,13 @@ dx build --platform android --target "$target" --no-default-features --features 
 gradle_dir=$(dirname "$(find target/dx/rustify -name gradlew | head -1)")
 main="$gradle_dir/app/src/main"
 
-# Was dx noch nicht selbst einrichten kann: App-Symbol und Wiedergabe-Dienst.
+# Was dx noch nicht selbst einrichten kann: App-Symbol, Wiedergabe-Dienst und Neustart.
 cp -r assets/android/res/. "$main/res/"
 mkdir -p "$main/kotlin/app/rustify/client"
 cp android/PlaybackService.kt "$main/kotlin/app/rustify/client/"
+cp android/MainActivity.kt "$main/kotlin/dev/dioxus/main/"
 python3 - "$main/AndroidManifest.xml" <<'PY'
-import sys
+import re, sys
 path = sys.argv[1]
 s = open(path, encoding="utf-8").read()
 perms = "".join(
@@ -31,6 +32,13 @@ service = (
 )
 assert s.count("<application") == 1 and s.count("</application>") == 1
 s = s.replace("<application", perms + "<application").replace("</application>", service + "</application>")
+# Diese Änderungen soll der Webview selbst verarbeiten, statt dass die App neu aufgebaut wird.
+changes = (
+    "mcc|mnc|locale|touchscreen|keyboard|keyboardHidden|navigation|screenLayout|fontScale|uiMode|"
+    "orientation|density|screenSize|smallestScreenSize|layoutDirection|colorMode|fontWeightAdjustment"
+)
+s, n = re.subn(r'android:configChanges="[^"]*"', f'android:configChanges="{changes}" android:stateNotNeeded="true"', s)
+assert n == 1
 open(path, "w", encoding="utf-8").write(s)
 PY
 (cd "$gradle_dir" && ./gradlew --no-daemon -q assembleDebug)

@@ -8,7 +8,11 @@ out=dist/start
 mkdir -p "$out"
 shot() { adb exec-out screencap -p > "$out/$1.png"; }
 alive() { adb shell pidof $app > /dev/null || { echo "Abgestürzt: $1"; finish 1; }; }
-finish() { adb logcat -d > "$out/logcat.txt"; exit "$1"; }
+finish() {
+  adb logcat -d > "$out/logcat.txt"
+  [ "$1" = 0 ] || grep -E "panicked|Fatal signal|FATAL EXCEPTION|Abort message|AndroidRuntime: |rustify.*has died" "$out/logcat.txt" | tail -30
+  exit "$1"
+}
 # Wartet, bis Android ein Element mit diesem Text meldet, und legt die Mitte in $at ab.
 # Der Emulator rechnet Grafik in Software, ein Bild kann mehrere Sekunden dauern.
 find_text() {
@@ -46,7 +50,23 @@ adb install -r dist/Rustify.apk || exit 1
 adb shell am start -W -n $app/dev.dioxus.main.MainActivity
 sleep 12
 alive Start
+find_text "Ohne Konto ansehen" || finish 1
 shot 1-start
+
+# Design, Schrift und Navigationsleiste ändern sich im laufenden Betrieb.
+echo "Prozess vorher: $(adb shell pidof $app)"
+adb shell cmd uimode night yes
+adb shell settings put system font_scale 1.15
+sleep 6
+alive Dunkelmodus
+echo "Nach Design und Schrift: $(adb shell pidof $app)"
+adb shell settings put system font_scale 1.0
+adb shell cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton
+sleep 15
+alive Systemdesign
+echo "Nach Navigationsleiste: $(adb shell pidof $app)"
+find_text "Ohne Konto ansehen" || finish 1
+shot 1b-nach-wechsel
 tap "Ohne Konto ansehen" || finish 1
 find_text "Zuletzt geh" || finish 1
 shot 2-demo
