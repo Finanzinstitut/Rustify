@@ -56,8 +56,12 @@ jobs:
         run: |
           export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
           dx build --platform android --target aarch64-linux-android --no-default-features --features mobile
+          # dx kennt für Android noch kein eigenes App-Symbol, deshalb tauschen wir es hier aus.
+          gradle_dir=$(dirname "$(find target/dx -name gradlew | head -1)")
+          cp -r assets/android/res/. "$gradle_dir/app/src/main/res/"
+          (cd "$gradle_dir" && ./gradlew --no-daemon assembleDebug)
           mkdir -p dist
-          find target/dx -name '*.apk' -exec cp {} dist/Rustify.apk \;
+          cp "$gradle_dir/app/build/outputs/apk/debug/app-debug.apk" dist/Rustify.apk
           ls -l dist/Rustify.apk
       - uses: actions/upload-artifact@v4
         with:

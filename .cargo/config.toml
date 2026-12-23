@@ -1,0 +1,3 @@
+# Die EXE soll ohne installierte Visual-C++-Laufzeit starten.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
