@@ -77,8 +77,10 @@ alive Demo
 tap "Player öffnen" || finish 1
 find_text "Songtext mitlesen" || finish 1
 lyrics=$at
-find_text "Abspielen" || finish 1
-adb shell input tap $at
+# Der große Abspielknopf liegt mittig auf Höhe von „Zurück“. Nach „Abspielen“ zu suchen
+# fände den verdeckten kleinen Player darunter. 540 ist die Bildmitte beim pixel_6.
+find_text 'Zurück"' || finish 1
+adb shell input tap 540 "${at#* }"
 sleep 8
 shot 4-player
 adb shell input tap $lyrics
