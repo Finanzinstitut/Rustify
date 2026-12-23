@@ -326,7 +326,7 @@ pub fn MiniPlayer() -> Element {
                 Some(Swipe::Up) => overlay.set(Overlay::NowPlaying),
                 None => {}
             },
-            button { class: "mini-main", "aria-label": "Player öffnen", onclick: move |_| overlay.set(Overlay::NowPlaying),
+            button { class: "mini-main", "aria-label": "Player öffnen: {t.name}", onclick: move |_| overlay.set(Overlay::NowPlaying),
                 CoverUrl { urls: t.covers(88), size: 44 }
                 for t in [t.clone()] {
                     div { key: "{t.uri}", class: "t-text arrive",

@@ -129,7 +129,7 @@ y=${at#* }
 adb shell input swipe 700 "$y" 250 "$y" 250
 sleep 3
 shot 2e-gewischt
-find_text "Langsam zur" || finish 1
+find_text "Player öffnen: Langsam zur" || finish 1
 adb shell input swipe 250 "$y" 700 "$y" 250
 sleep 3
 adb shell input tap $player
