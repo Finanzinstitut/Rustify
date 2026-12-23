@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 const HEAD: &str = concat!(
     r#"<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>html,body{background:#120d14;margin:0}</style>"#,
+<style>html,body{background:#120d14;color:#f8f1ee;margin:0}</style>"#,
     "<script>",
     include_str!("background.js"),
     "</script>"

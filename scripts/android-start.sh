@@ -72,13 +72,17 @@ find_text "Zuletzt geh" || finish 1
 shot 2-demo
 alive Demo
 
-# Titel abspielen und Songtext öffnen.
-tap "Abspielen: " || finish 1
+# Songtext öffnen. Während der Wiedergabe ändert sich die Anzeige ständig, dann kann
+# uiautomator sie nicht auslesen. Deshalb die Stellen vorher suchen, solange nichts läuft.
 tap "Player öffnen" || finish 1
+find_text "Songtext mitlesen" || finish 1
+lyrics=$at
+find_text "Abspielen" || finish 1
+adb shell input tap $at
 sleep 8
 shot 4-player
-tap "Songtext mitlesen" || finish 1
-sleep 8
+adb shell input tap $lyrics
+sleep 12
 shot 5-songtext
 alive Songtext
 
