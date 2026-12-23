@@ -17,12 +17,15 @@ find_text() {
     adb pull /sdcard/ui.xml "$out/ui.xml" > /dev/null 2>&1
     at=$(python3 - "$out/ui.xml" "$1" <<'PY'
 import re, sys
+hits = []
 for n in re.findall(r"<node [^>]*>", open(sys.argv[1], encoding="utf-8").read()):
     if re.search(r'(text|content-desc)="[^"]*' + re.escape(sys.argv[2]), n):
         a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', n).groups())
         if c > a and d > b:
-            print((a + c) // 2, (b + d) // 2)
-            break
+            hits.append(((c - a) * (d - b), (a + c) // 2, (b + d) // 2))
+# Umschließende Elemente enthalten denselben Text, gemeint ist das kleinste.
+if hits:
+    print(*min(hits)[1:])
 PY
 )
     [ -n "$at" ] && { echo "Gefunden nach ${SECONDS}s: $1"; return 0; }
@@ -30,14 +33,17 @@ PY
   done
   echo "Nicht gefunden: $1"
   shot fehlt
+  grep -oE ' (text|content-desc)="[^"]+"' "$out/ui.xml" | head -20
   return 1
 }
 tap() { find_text "$1" && adb shell input tap $at; }
 
 adb root && adb wait-for-device
+# Auf dem langsamen Emulator hängt oft Googles Launcher, seine Meldung würde die App verdecken.
+adb shell settings put global hide_error_dialogs 1
 adb logcat -c
 adb install -r dist/Rustify.apk || exit 1
-adb shell monkey -p $app -c android.intent.category.LAUNCHER 1 > /dev/null
+adb shell am start -W -n $app/dev.dioxus.main.MainActivity
 sleep 12
 alive Start
 shot 1-start
