@@ -18,16 +18,24 @@ Bibliothek. Rustify ist unabhängig, gehört nicht zu Spotify und hat ein eigene
 - Hintergrund, der die Farben des laufenden Covers annimmt, und vier Akzentfarben
 - Demo-Modus mit erfundenen Inhalten, ohne Konto und ohne Ton
 
-## Einmal einrichten
+## Client-ID
 
-Spotify verlangt für jede App eine Client-ID. Du brauchst dafür ein Konto mit Premium.
+Spotify verlangt für jede App eine Client-ID. Nur wer Rustify **weitergibt**, legt sie einmal an, mit einem Premium-Konto:
 
 1. Öffne das [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) und wähle „Create app“.
-2. Trage als Redirect URI genau `http://127.0.0.1:8898/callback` ein und setze den Haken bei „Web API“.
-3. Kopiere die Client ID und füge sie in Rustify unter „Client-ID einrichten“ ein.
+2. Trage als Redirect URI genau `http://127.0.0.1:8898/callback` ein, setze die Haken bei „Web API“ und „Web Playback SDK“.
+3. Kopiere die Client ID und baue sie fest ein, in `.cargo/config.toml`:
 
-Sollen andere deine App mitbenutzen, trägst du sie im Dashboard unter „User Management“ ein.
-Wer die ID fest einbauen will, setzt beim Bauen die Umgebungsvariable `RUSTIFY_CLIENT_ID`.
+   ```toml
+   [env]
+   RUSTIFY_CLIENT_ID = "deine-client-id"
+   ```
+
+Alle anderen melden sich dann einfach mit ihrem Spotify-Konto an. Die ID ist nicht geheim, das Client Secret wird
+nicht gebraucht. Ohne eingebaute ID fragt Rustify beim ersten Start danach.
+
+Spotify lässt bei privaten Apps **höchstens 5 Nutzer** zu. Jeden trägst du vorher im Dashboard unter
+„User Management“ mit Name und E-Mail seines Spotify-Kontos ein.
 
 ## Wo die Musik spielt
 

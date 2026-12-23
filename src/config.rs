@@ -6,7 +6,7 @@ use std::{fs, io::Write, path::PathBuf};
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
-    /// Client-ID der eigenen App aus dem Spotify Developer Dashboard.
+    /// Selbst eingetragene Client-ID, nur nötig ohne [`BUILT_IN_CLIENT_ID`].
     pub client_id: String,
     pub accent: Accent,
     /// Farbiger Hintergrund passend zum laufenden Cover.
@@ -20,13 +20,26 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            client_id: option_env!("RUSTIFY_CLIENT_ID").unwrap_or_default().to_string(),
+            client_id: String::new(),
             accent: Accent::Rost,
             ambient: true,
             play_here: cfg!(any(target_os = "android", target_os = "ios")),
             player: Player::default(),
             bitrate: 320,
         }
+    }
+}
+
+/// Beim Bauen fest eingebaute Client-ID, siehe `.cargo/config.toml`. Dann muss niemand
+/// etwas einrichten. Sie ist nicht geheim: die Anmeldung mit PKCE kommt ohne Client-Secret aus.
+pub const BUILT_IN_CLIENT_ID: Option<&str> = match option_env!("RUSTIFY_CLIENT_ID") {
+    Some(id) if !id.is_empty() => Some(id),
+    _ => None,
+};
+
+impl Settings {
+    pub fn client_id(&self) -> &str {
+        BUILT_IN_CLIENT_ID.unwrap_or(&self.client_id)
     }
 }
 

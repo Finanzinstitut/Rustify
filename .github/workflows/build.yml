@@ -13,8 +13,6 @@ concurrency:
 
 env:
   DX_VERSION: 0.7.10
-  # Optional: eigene Client-ID als Repository-Variable, dann entfällt die Einrichtung in der App.
-  RUSTIFY_CLIENT_ID: ${{ vars.RUSTIFY_CLIENT_ID }}
 
 jobs:
   desktop:

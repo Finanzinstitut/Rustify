@@ -34,7 +34,7 @@ pub fn LoginPage() -> Element {
         }
     };
     let start = move |_| {
-        let id = app.settings.peek().client_id.clone();
+        let id = app.settings.peek().client_id().to_string();
         if !auth::valid_client_id(&id) {
             setup.set(true);
             return;
@@ -105,7 +105,9 @@ pub fn LoginPage() -> Element {
                     button { class: "pill accent big", onclick: start, "Mit Spotify anmelden" }
                     div { class: "row center",
                         button { class: "link", onclick: move |_| app.login_with(Client::demo()), "Ohne Konto ansehen" }
-                        button { class: "link", onclick: move |_| setup.set(true), "Client-ID einrichten" }
+                        if config::BUILT_IN_CLIENT_ID.is_none() {
+                            button { class: "link", onclick: move |_| setup.set(true), "Client-ID einrichten" }
+                        }
                     }
                     p { class: "dim fine", "Dein Passwort gibst du nur bei Spotify ein. Rustify ist unabhängig und gehört nicht zu Spotify." }
                 }

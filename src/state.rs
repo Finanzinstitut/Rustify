@@ -225,7 +225,7 @@ impl App {
 
     pub fn fail(mut self, e: ApiError) {
         match e {
-            ApiError::LoggedOut => {
+            ApiError::LoggedOut | ApiError::NotRegistered => {
                 if self.client.peek().is_some() {
                     self.logout();
                     self.error(e);
@@ -283,7 +283,13 @@ impl App {
         self.poke();
         match api.me().await {
             Ok(u) => self.user.set(Some(u)),
-            Err(e) => self.fail(e),
+            Err(e) => {
+                let stop = matches!(e, ApiError::LoggedOut | ApiError::NotRegistered);
+                self.fail(e);
+                if stop {
+                    return;
+                }
+            }
         }
         self.reload_playlists().await;
         // Der Web-Player braucht keine weitere Freigabe, librespot fragt nur beim ersten Mal.

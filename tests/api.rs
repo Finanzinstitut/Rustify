@@ -72,6 +72,19 @@ async fn playlist_items_use_new_path_and_smaller_page_after_400() {
 }
 
 #[tokio::test]
+async fn accounts_missing_in_the_dashboard_are_recognised() {
+    let (c, _) = server(vec![
+        (403, "", "User not registered in the Developer Dashboard"),
+        (403, "", r#"{"error":{"status":403,"message":"the user may not be registered."}}"#),
+        (403, "", r#"{"error":{"status":403,"message":"Insufficient client scope"}}"#),
+    ])
+    .await;
+    assert_eq!(c.me().await.err(), Some(ApiError::NotRegistered));
+    assert_eq!(c.me().await.err(), Some(ApiError::NotRegistered));
+    assert!(matches!(c.me().await.err(), Some(ApiError::Forbidden(_))));
+}
+
+#[tokio::test]
 async fn library_and_playback_requests() {
     let (c, log) = server(vec![(200, "", ""), (204, "", ""), (204, "", "")]).await;
     c.set_saved("spotify:track:x", true).await.unwrap();

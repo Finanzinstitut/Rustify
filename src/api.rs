@@ -30,6 +30,8 @@ const SMALL_PAGE: u32 = 10;
 pub enum ApiError {
     /// Anmeldung ungültig oder widerrufen.
     LoggedOut,
+    /// Das Konto steht nicht auf der Nutzerliste der App im Spotify Dashboard.
+    NotRegistered,
     NoDevice,
     PremiumRequired,
     Forbidden(String),
@@ -43,6 +45,9 @@ impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::LoggedOut => f.write_str("Deine Anmeldung ist abgelaufen. Bitte melde dich neu an."),
+            Self::NotRegistered => f.write_str(
+                "Dein Spotify-Konto ist für Rustify noch nicht freigeschaltet. Bitte die Person, von der du die App hast, dich im Spotify Dashboard einzutragen.",
+            ),
             Self::NoDevice => f.write_str("Kein Gerät aktiv. Wähle aus, wo die Musik laufen soll."),
             Self::PremiumRequired => f.write_str("Dafür verlangt Spotify ein Premium-Abo."),
             Self::Forbidden(m) if m.is_empty() => f.write_str("Spotify erlaubt das dieser App nicht."),
@@ -220,6 +225,8 @@ impl Client {
             log::warn!("{method} {path}: {status} {msg} {reason}");
             return Err(match (status, reason) {
                 (401, _) => ApiError::LoggedOut,
+                // Kommt teils als reiner Text statt als JSON.
+                (403, _) if String::from_utf8_lossy(&bytes).contains("registered") => ApiError::NotRegistered,
                 (_, "NO_ACTIVE_DEVICE") => ApiError::NoDevice,
                 (_, "PREMIUM_REQUIRED") => ApiError::PremiumRequired,
                 (403, _) => ApiError::Forbidden(msg),
