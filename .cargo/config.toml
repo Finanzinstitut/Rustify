@@ -1,3 +1,8 @@
 # Die EXE soll ohne installierte Visual-C++-Laufzeit starten.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# Fest eingebaute Client-ID der Spotify-App, damit sich alle direkt anmelden können.
+# Nicht geheim: Die Anmeldung läuft mit PKCE, ein Client Secret gibt es hier nicht.
+[env]
+RUSTIFY_CLIENT_ID = "4f9510ebc3b14117ab74236ccbe37256"
