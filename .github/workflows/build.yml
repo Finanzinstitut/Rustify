@@ -86,6 +86,8 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
+          cores: 4
+          ram-size: 4096M
           script: bash scripts/android-start.sh
       - uses: actions/upload-artifact@v4
         if: always()
