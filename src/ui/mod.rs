@@ -127,11 +127,16 @@ fn Shell() -> Element {
     let app = use_app();
     let route = use_memo(move || app.nav.read().current().clone());
     let r = route();
+    let from = match app.nav.peek().dir() {
+        1 => "from-right",
+        -1 => "from-left",
+        _ => "from-below",
+    };
     rsx! {
         div { class: "shell",
             Rail {}
             // Der Schlüssel sorgt dafür, dass jede Seite frisch startet und oben beginnt.
-            main { key: "{r:?}", class: "page",
+            main { key: "{r:?}", class: "page {from}",
                 TopBar {}
                 match r.clone() {
                     Route::Home => rsx! { pages::Home {} },
@@ -194,7 +199,7 @@ fn Rail() -> Element {
                             let id = p.id.clone();
                             move |_| app.open(Route::Playlist(id.clone()))
                         },
-                        Cover { images: p.images.clone(), size: 48, icon: Icon::ListMusic }
+                        Cover { images: p.images.clone(), size: 48, icon: Icon::ListMusic, playlist: p.id.clone() }
                     }
                 }
             }
@@ -208,15 +213,17 @@ fn Rail() -> Element {
 fn TabBar() -> Element {
     let app = use_app();
     let nav = app.nav.read();
-    let r = nav.current();
+    let at = nav.tab();
     let tabs = [
-        (Icon::House, "Start", Route::Home, *r == Route::Home),
-        (Icon::Search, "Suche", Route::Search, *r == Route::Search),
-        (Icon::Library, "Sammlung", Route::Library(Tab::Playlists), is_library(r)),
-        (Icon::Settings, "Mehr", Route::Settings, *r == Route::Settings),
+        (Icon::House, "Start", Route::Home, at == 0),
+        (Icon::Search, "Suche", Route::Search, at == 1),
+        (Icon::Library, "Sammlung", Route::Library(Tab::Playlists), at == 2),
+        (Icon::Settings, "Mehr", Route::Settings, at == 3),
     ];
     rsx! {
-        nav { class: "tabbar glass", "aria-label": "Hauptnavigation",
+        nav { class: "tabbar glass", "aria-label": "Hauptnavigation", style: "--tab:{at}",
+            // Gleitet zum gewählten Bereich.
+            i { class: "tab-light", "aria-hidden": "true" }
             for (icon, label, to, on) in tabs {
                 button {
                     class: if on { "on" } else { "" },

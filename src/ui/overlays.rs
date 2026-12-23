@@ -7,7 +7,23 @@ use dioxus::prelude::*;
 #[component]
 pub fn Overlays() -> Element {
     let app = use_app();
-    match app.overlay.read().clone() {
+    // Beim Schließen bleibt der Inhalt stehen, bis er aus dem Bild gefahren ist.
+    let mut shown = use_signal(Overlay::default);
+    use_effect(move || {
+        let next = app.overlay.read().clone();
+        if next != Overlay::None {
+            shown.set(next);
+        } else if *shown.peek() != Overlay::None {
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(230)).await;
+                if *app.overlay.peek() == Overlay::None {
+                    shown.set(Overlay::None);
+                }
+            });
+        }
+    });
+    let closing = *app.overlay.read() == Overlay::None;
+    let content = match shown.read().clone() {
         Overlay::None => rsx! {},
         Overlay::NowPlaying => rsx! { FullPlayer {} },
         Overlay::Lyrics => rsx! { super::lyrics::LyricsView {} },
@@ -17,6 +33,9 @@ pub fn Overlays() -> Element {
         },
         Overlay::AddToPlaylist(track) => rsx! { Sheet { title: "Zu Playlist hinzufügen", AddTo { track } } },
         Overlay::NewPlaylist(track) => rsx! { Sheet { title: "Neue Playlist", focus: false, NewPlaylist { track } } },
+    };
+    rsx! {
+        div { class: if closing { "over closing" } else { "over" }, {content} }
     }
 }
 
@@ -121,7 +140,7 @@ fn TrackMenu(track: Track, playlist: Option<String>) -> Element {
     let web = split_uri(&t.uri).map(|(k, id)| format!("https://open.spotify.com/{k}/{id}"));
     rsx! {
         div { class: "menu-head",
-            CoverUrl { url: t.cover(112), size: 56 }
+            CoverUrl { urls: t.covers(112), size: 56 }
             span { class: "dim", "{t.byline()}" }
         }
         ul { class: "menu",
@@ -188,7 +207,7 @@ fn AddTo(track: Track) -> Element {
                             let (p, t) = (p.clone(), track.clone());
                             move |_| app.add_to_playlist(p.id.clone(), p.name.clone(), t.clone())
                         },
-                        Cover { images: p.images.clone(), size: 36, icon: Icon::ListMusic }
+                        Cover { images: p.images.clone(), size: 36, icon: Icon::ListMusic, playlist: p.id.clone() }
                         span { "{p.name}" }
                     }
                 }

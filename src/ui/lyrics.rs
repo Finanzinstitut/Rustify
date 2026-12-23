@@ -38,7 +38,7 @@ pub fn LyricsView() -> Element {
                 button { class: "round glass", "aria-label": "Songtext schließen", onclick: move |_| overlay.set(Overlay::None),
                     Ic { icon: Icon::ChevronDown }
                 }
-                CoverUrl { url: t.cover(640), size: 300 }
+                CoverUrl { urls: t.covers(640), size: 300 }
                 div { class: "ly-title",
                     h2 { "{t.name}" }
                     p { class: "dim", "{t.byline()}" }

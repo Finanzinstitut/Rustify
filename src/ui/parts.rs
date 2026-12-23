@@ -37,26 +37,79 @@ pub fn Cover(
     size: u32,
     #[props(default)] round: bool,
     #[props(default = Icon::Disc3)] icon: Icon,
+    /// ID der Playlist: Fehlt ihr Bild, treten die Cover ihrer Titel an die Stelle.
+    #[props(default)]
+    playlist: Option<String>,
 ) -> Element {
     // Doppelte Auflösung für scharfe Displays.
-    let url = pick_image(&images, size * 2);
+    let urls = rank_images(&images, size * 2);
     rsx! {
-        CoverUrl { url, size, round, icon }
+        CoverUrl { urls, size, round, icon, playlist }
     }
 }
 
 #[component]
 pub fn CoverUrl(
-    url: Option<String>,
+    urls: Vec<String>,
     size: u32,
     #[props(default)] round: bool,
     #[props(default = Icon::Disc3)] icon: Icon,
+    #[props(default)] playlist: Option<String>,
 ) -> Element {
     rsx! {
-        div { class: if round { "cover rnd" } else { "cover" },
-            match url {
-                Some(u) => rsx! { img { src: "{u}", alt: "", loading: "lazy", draggable: "false" } },
-                None => rsx! { Ic { icon, size: (size / 3).max(16) } },
+        // Der Schlüssel setzt die Versuche zurück, sobald ein anderes Bild gemeint ist.
+        for urls in [urls] {
+            CoverImage { key: "{urls:?}", urls, size, round, icon, playlist: playlist.clone() }
+        }
+    }
+}
+
+/// Lädt ein Bild nicht, kommt die nächste Größe dran, danach alles noch zweimal mit Pause.
+/// In den Pausen und am Ende steht der Ersatz da, nie eine leere Fläche.
+#[component]
+fn CoverImage(urls: Vec<String>, size: u32, round: bool, icon: Icon, playlist: Option<String>) -> Element {
+    const PAUSES: [u64; 2] = [2, 15];
+    let app = use_app();
+    let mut tries = use_signal(|| 0usize);
+    let mut waiting = use_signal(|| false);
+    let count = urls.len();
+    let current = (count > 0 && !waiting() && tries() < count * (PAUSES.len() + 1))
+        .then(|| (tries(), urls[tries() % count].clone()));
+    let missing = current.is_none();
+    let id = playlist.clone();
+    use_effect(use_reactive!(|missing| {
+        if missing && let Some(id) = id.clone() {
+            // Unabhängig von dieser Ansicht, das Ergebnis nutzen auch andere.
+            dioxus::core::spawn_forever(app.load_playlist_covers(id));
+        }
+    }));
+    let onerror = move |_| {
+        let n = tries() + 1;
+        tries.set(n);
+        if n % count == 0 && let Some(secs) = PAUSES.get(n / count - 1) {
+            waiting.set(true);
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_secs(*secs)).await;
+                waiting.set(false);
+            });
+        }
+    };
+    let spare = playlist.filter(|_| missing).map(|id| app.playlist_covers(&id)).unwrap_or_default();
+    let (bare, four) = (missing && spare.is_empty(), spare.len() == 4);
+    rsx! {
+        div {
+            class: "cover",
+            class: if round { "rnd" },
+            class: if bare { "bare" },
+            class: if four { "four" },
+            for (n, u) in current {
+                img { key: "{n}", src: "{u}", alt: "", loading: "lazy", draggable: "false", referrerpolicy: "no-referrer", onerror }
+            }
+            if bare {
+                Ic { icon, size: (size / 3).max(16) }
+            }
+            for u in spare {
+                img { key: "{u}", src: "{u}", alt: "", draggable: "false", referrerpolicy: "no-referrer" }
             }
         }
     }
@@ -102,6 +155,11 @@ impl From<Show> for CardData {
     }
 }
 
+/// Die ID, wenn die Adresse eine Playlist meint.
+pub fn playlist_id(uri: &str) -> Option<String> {
+    split_uri(uri).filter(|(kind, _)| *kind == "playlist").map(|(_, id)| id.to_string())
+}
+
 pub fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
 }
@@ -109,6 +167,7 @@ pub fn plural(n: u32, one: &str, many: &str) -> String {
 #[component]
 pub fn Card(data: CardData) -> Element {
     let app = use_app();
+    let playlist = playlist_id(&data.uri);
     let uri = data.uri.clone();
     let on = app.context_uri.read().as_ref() == Some(&uri) && *app.playing.read();
     rsx! {
@@ -123,7 +182,7 @@ pub fn Card(data: CardData) -> Element {
                         }
                     }
                 },
-                Cover { images: data.images.clone(), size: 180, round: data.round, icon: data.icon }
+                Cover { images: data.images.clone(), size: 180, round: data.round, icon: data.icon, playlist }
                 b { "{data.title}" }
                 span { "{data.sub}" }
             }
@@ -264,7 +323,7 @@ pub fn TrackList(
                             em { "{i + 1}" }
                             Ic { icon: Icon::Play, size: 16 }
                         } else {
-                            CoverUrl { url: t.cover(88), size: 44 }
+                            CoverUrl { urls: t.covers(88), size: 44 }
                         }
                         div { class: "t-text",
                             b { "{t.name}" }
@@ -331,7 +390,7 @@ pub fn EpisodeList(episodes: Vec<Track>, source: Source, #[props(default)] show_
         div { class: "episodes",
             for (i, t) in all.read().iter().cloned().enumerate() {
                 article { key: "{t.uri}", class: "episode glass", class: if now.as_ref() == Some(&t.uri) { "now" },
-                    CoverUrl { url: t.cover(168), size: 84, icon: Icon::Podcast }
+                    CoverUrl { urls: t.covers(168), size: 84, icon: Icon::Podcast }
                     div { class: "ep-body",
                         h3 { "{t.name}" }
                         span { class: "ep-meta dim",

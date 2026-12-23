@@ -53,17 +53,30 @@ impl Route {
             _ => return None,
         })
     }
+
+    /// Platz in der Tab-Leiste, falls die Seite dort direkt erreichbar ist.
+    fn tab(&self) -> Option<usize> {
+        match self {
+            Route::Home => Some(0),
+            Route::Search => Some(1),
+            Route::Library(_) | Route::Liked | Route::SavedEpisodes => Some(2),
+            Route::Settings => Some(3),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Nav {
     stack: Vec<Route>,
     at: usize,
+    /// Woher die neue Seite kommt: 1 von rechts, -1 von links, 0 blendet nur ein.
+    dir: i8,
 }
 
 impl Default for Nav {
     fn default() -> Self {
-        Self { stack: vec![Route::Home], at: 0 }
+        Self { stack: vec![Route::Home], at: 0, dir: 0 }
     }
 }
 
@@ -73,10 +86,22 @@ impl Nav {
     }
     pub fn go(&mut self, r: Route) {
         if *self.current() != r {
+            self.dir = match (self.current().tab(), r.tab()) {
+                (Some(a), Some(b)) => (b as i8 - a as i8).signum(),
+                _ => 1,
+            };
             self.stack.truncate(self.at + 1);
             self.stack.push(r);
             self.at += 1;
         }
+    }
+    pub fn dir(&self) -> i8 {
+        self.dir
+    }
+    /// Der Bereich der Tab-Leiste, zu dem die aktuelle Seite gehört. Unterseiten
+    /// zählen zu dem Bereich, aus dem sie geöffnet wurden.
+    pub fn tab(&self) -> usize {
+        self.stack[..=self.at].iter().rev().find_map(Route::tab).unwrap_or(0)
     }
     pub fn can_back(&self) -> bool {
         self.at > 0
@@ -85,10 +110,12 @@ impl Nav {
         self.at + 1 < self.stack.len()
     }
     pub fn back(&mut self) {
+        self.dir = -1;
         self.at = self.at.saturating_sub(1);
     }
     pub fn forward(&mut self) {
         if self.can_forward() {
+            self.dir = 1;
             self.at += 1;
         }
     }
@@ -129,6 +156,8 @@ pub struct App {
     pub settings: Signal<Settings>,
     pub nav: Signal<Nav>,
     pub overlay: Signal<Overlay>,
+    /// Ersatzbilder für Playlists, deren eigenes Bild fehlt oder nicht lädt.
+    covers: Signal<HashMap<String, Vec<String>>>,
     pub toast: Signal<Option<Toast>>,
     pub user: Signal<Option<User>>,
     pub playlists: Signal<Vec<Playlist>>,
@@ -167,6 +196,7 @@ pub fn use_app_provider() -> App {
         settings: use_signal(config::load_settings),
         nav: use_signal(Nav::default),
         overlay: use_signal(Overlay::default),
+        covers: use_signal(HashMap::new),
         toast: use_signal(|| None),
         user: use_signal(|| None),
         playlists: use_signal(Vec::new),
@@ -204,6 +234,34 @@ impl App {
     pub fn api(&self) -> Client {
         // Während der Abmeldung kann eine Ansicht noch einmal rendern.
         self.client.peek().clone().unwrap_or_else(Client::demo)
+    }
+
+    /// Cover der ersten Titel einer Playlist: vier für ein Mosaik oder eines, wenn es nicht
+    /// für vier reicht. Leer, solange nichts bekannt ist.
+    pub fn playlist_covers(&self, id: &str) -> Vec<String> {
+        self.covers.read().get(id).cloned().unwrap_or_default()
+    }
+
+    pub async fn load_playlist_covers(mut self, id: String) {
+        if self.covers.peek().contains_key(&id) {
+            return;
+        }
+        self.covers.write().insert(id.clone(), vec![]);
+        match self.api().playlist_items(&id, 0).await {
+            Ok(page) => {
+                let mut urls: Vec<String> = Vec::new();
+                for url in page.items.iter().filter_map(|t| t.cover(300)) {
+                    if !urls.contains(&url) {
+                        urls.push(url);
+                    }
+                }
+                urls.truncate(if urls.len() >= 4 { 4 } else { 1 });
+                self.covers.write().insert(id, urls);
+            }
+            // Fremde Playlists bleiben gesperrt, alles andere darf später noch einmal versucht werden.
+            Err(ApiError::Forbidden(_) | ApiError::NotFound) => {}
+            Err(_) => drop(self.covers.write().remove(&id)),
+        }
     }
 
     fn notify(mut self, text: String, error: bool) {
@@ -288,6 +346,7 @@ impl App {
         self.user.set(None);
         self.playlists.set(vec![]);
         self.saved.write().clear();
+        self.covers.write().clear();
         self.player.set(None);
         self.query.set(String::new());
         self.overlay.set(Overlay::None);
@@ -827,8 +886,17 @@ mod tests {
         n.back();
         assert_eq!(n.current(), &Route::Search);
         assert!(n.can_forward());
+        assert_eq!(n.dir(), -1);
         n.go(Route::Settings);
         assert!(!n.can_forward());
+        assert_eq!((n.dir(), n.tab()), (1, 3));
+        n.go(Route::Search);
+        assert_eq!(n.dir(), -1);
+        n.go(Route::Artist("a".into()));
+        // Unterseiten gehören zu dem Bereich, aus dem sie geöffnet wurden.
+        assert_eq!((n.dir(), n.tab()), (1, 1));
+        n.back();
+        n.back();
         n.back();
         n.back();
         n.back();

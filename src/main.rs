@@ -7,6 +7,8 @@ const HEAD: &str = concat!(
 <style>html,body{background:#120d14;color:#f8f1ee;margin:0}</style>"#,
     "<script>",
     include_str!("background.js"),
+    include_str!("insets.js"),
+    include_str!("motion.js"),
     "</script>"
 );
 

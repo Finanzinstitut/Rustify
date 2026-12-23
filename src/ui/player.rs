@@ -73,12 +73,22 @@ pub fn Transport() -> Element {
             button { class: if shuffle { "icon on" } else { "icon" }, "aria-label": "Zufallswiedergabe", "aria-pressed": "{shuffle}",
                 onclick: move |_| app.toggle_shuffle(), Ic { icon: Icon::Shuffle } }
             button { class: "icon", "aria-label": "Zurück", onclick: move |_| app.previous(), Ic { icon: Icon::SkipBack, size: 24 } }
-            button { class: "big-play", "aria-label": if playing { "Pause" } else { "Abspielen" }, onclick: move |_| app.toggle(),
-                Ic { icon: if playing { Icon::Pause } else { Icon::Play }, size: 26 } }
+            button { class: if playing { "big-play on" } else { "big-play" }, "aria-label": if playing { "Pause" } else { "Abspielen" }, onclick: move |_| app.toggle(),
+                PlayIcon { playing, size: 26 } }
             button { class: "icon", "aria-label": "Weiter", onclick: move |_| app.next(), Ic { icon: Icon::SkipForward, size: 24 } }
             button { class: if repeat != Repeat::Off { "icon on" } else { "icon" }, "aria-label": repeat_label, title: repeat_label,
                 onclick: move |_| app.cycle_repeat(),
                 Ic { icon: if repeat == Repeat::Track { Icon::Repeat1 } else { Icon::Repeat } } }
+        }
+    }
+}
+
+/// Der Schlüssel lässt das neue Zeichen beim Umschalten hereinspringen.
+#[component]
+fn PlayIcon(playing: bool, size: u32) -> Element {
+    rsx! {
+        for icon in [if playing { Icon::Pause } else { Icon::Play }] {
+            span { key: "{icon:?}", class: "swap", Ic { icon, size } }
         }
     }
 }
@@ -171,23 +181,25 @@ pub fn NowPanel() -> Element {
     rsx! {
         div { class: "now-panel",
             button {
-                class: "now-cover",
+                class: if *app.playing.read() { "now-cover on" } else { "now-cover" },
                 "aria-label": "Album oder Podcast öffnen",
                 onclick: move |_| {
                     if let Some(r) = to.clone() {
                         app.open(r)
                     }
                 },
-                CoverUrl { url: t.cover(640), size: 320 }
+                CoverUrl { urls: t.covers(640), size: 320 }
             }
             div { class: "now-title",
-                div {
-                    h2 { "{t.name}" }
-                    p {
-                        if t.artists.is_empty() {
-                            "{t.byline()}"
-                        } else {
-                            ArtistLinks { artists: t.artists.clone() }
+                for t in [t.clone()] {
+                    div { key: "{t.uri}", class: "arrive",
+                        h2 { "{t.name}" }
+                        p {
+                            if t.artists.is_empty() {
+                                "{t.byline()}"
+                            } else {
+                                ArtistLinks { artists: t.artists.clone() }
+                            }
                         }
                     }
                 }
@@ -238,7 +250,7 @@ fn Queue() -> Element {
             ol {
                 for (i, t) in queue.read().iter().take(12).cloned().enumerate() {
                     li { key: "{i}{t.uri}",
-                        CoverUrl { url: t.cover(80), size: 40 }
+                        CoverUrl { urls: t.covers(80), size: 40 }
                         div { class: "t-text",
                             b { "{t.name}" }
                             span { "{t.byline()}" }
@@ -263,16 +275,19 @@ pub fn MiniPlayer() -> Element {
     rsx! {
         div { class: "mini glass",
             button { class: "mini-main", "aria-label": "Player öffnen", onclick: move |_| overlay.set(Overlay::NowPlaying),
-                CoverUrl { url: t.cover(88), size: 44 }
-                div { class: "t-text",
-                    b { "{t.name}" }
-                    span { "{t.byline()}" }
+                CoverUrl { urls: t.covers(88), size: 44 }
+                for t in [t.clone()] {
+                    div { key: "{t.uri}", class: "t-text arrive",
+                        b { "{t.name}" }
+                        span { "{t.byline()}" }
+                    }
                 }
             }
+            if playing { Bars {} }
             button { class: "icon", "aria-label": if playing { "Pause" } else { "Abspielen" }, onclick: move |_| app.toggle(),
-                Ic { icon: if playing { Icon::Pause } else { Icon::Play }, size: 24 } }
+                PlayIcon { playing, size: 24 } }
             button { class: "icon", "aria-label": "Weiter", onclick: move |_| app.next(), Ic { icon: Icon::SkipForward, size: 22 } }
-            i { class: "mini-bar", style: "width:{pct:.2}%" }
+            i { class: "mini-bar", style: "transform:scaleX({pct / 100.0:.4})" }
         }
     }
 }

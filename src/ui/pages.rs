@@ -89,7 +89,7 @@ pub fn Home() -> Element {
             for p in app.playlists.read().iter().take(4).cloned() {
                 button { key: "{p.id}", class: "tile glass",
                     onclick: { let id = p.id.clone(); move |_| app.open(Route::Playlist(id.clone())) },
-                    Cover { images: p.images.clone(), size: 56, icon: Icon::ListMusic }
+                    Cover { images: p.images.clone(), size: 56, icon: Icon::ListMusic, playlist: p.id.clone() }
                     b { "{p.name}" }
                 }
             }
@@ -444,7 +444,7 @@ fn Hero(
     let long = title.chars().count() > 26;
     rsx! {
         div { class: "hero",
-            div { class: "hero-cover", Cover { images, size: 232, round, icon } }
+            div { class: "hero-cover", Cover { images, size: 232, round, icon, playlist: playlist_id(&uri) } }
             div { class: "hero-text",
                 span { class: "dim", "{kind}" }
                 h1 { class: if long { "long" }, "{title}" }

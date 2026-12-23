@@ -87,24 +87,26 @@ sleep 12
 echo "Vorne nach der Anmeldung: $(front)"
 shot 1d-danach
 front | grep -q "$app" || { echo "Rustify kam nicht nach vorne"; [ -n "$state" ] && finish 1; }
-# Gegenprobe ohne den Schutzdienst.
-adb shell am start -n $app/dev.dioxus.main.MainActivity > /dev/null
-if tap "Mit Spotify anmelden"; then
-  sleep 5
-  adb shell am stopservice -n $app/app.rustify.client.LoginService
-  sleep 75
-  curl -s -m 10 "http://127.0.0.1:8898/callback?code=x&state=falsch" -o /dev/null -w "Gegenprobe ohne Schutz: %{http_code} in %{time_total}s\n"
-  adb logcat -d | grep -E "(un)?freezing $(adb shell pidof $app)" | tail -4
-  adb shell am start -n $app/dev.dioxus.main.MainActivity > /dev/null
-  sleep 4
-  tap "Abbrechen"
-fi
 alive Anmeldung
 
 tap "Ohne Konto ansehen" || finish 1
 find_text "Zuletzt geh" || finish 1
 shot 2-demo
 alive Demo
+
+# Suche mit Bildschirmtastatur: Das Feld muss sichtbar bleiben, die Leiste macht Platz.
+adb shell settings put secure show_ime_with_hard_keyboard 1
+if tap "Suche"; then
+  sleep 4
+  adb shell input tap 540 420
+  sleep 6
+  shot 2b-tastatur
+  adb shell dumpsys input_method | grep -m1 -o "mInputShown=[a-z]*"
+  adb shell dumpsys input_method | grep -q "mInputShown=true" && adb shell input keyevent 4
+  sleep 3
+  tap "Start" || finish 1
+fi
+alive Tastatur
 
 # Songtext öffnen. Während der Wiedergabe ändert sich die Anzeige ständig, dann kann
 # uiautomator sie nicht auslesen. Deshalb die Stellen vorher suchen, solange nichts läuft.

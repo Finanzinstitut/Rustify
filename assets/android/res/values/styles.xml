@@ -1,0 +1,9 @@
+<resources>
+    <!-- Dunkel ab dem ersten Bild, auch hinter Status- und Navigationsleiste. -->
+    <style name="AppTheme" parent="@style/Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/night</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <color name="night">#120D14</color>
+</resources>

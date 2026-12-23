@@ -33,14 +33,23 @@ pub struct Image {
     pub width: Option<u32>,
 }
 
-/// Kleinstes Bild, das mindestens `want` Pixel breit ist, sonst das größte.
-pub fn pick_image(images: &[Image], want: u32) -> Option<String> {
-    images
-        .iter()
-        .filter(|i| i.width.unwrap_or(u32::MAX) >= want)
-        .min_by_key(|i| i.width.unwrap_or(u32::MAX))
-        .or_else(|| images.iter().max_by_key(|i| i.width.unwrap_or(0)))
-        .map(|i| i.url.clone())
+/// Alle Bilder, das passendste zuerst: das kleinste mit mindestens `want` Pixeln Breite,
+/// dann die größeren, dann die kleineren. Lädt eines nicht, kommt das nächste dran.
+pub fn rank_images(images: &[Image], want: u32) -> Vec<String> {
+    let mut all: Vec<_> = images.iter().filter(|i| !i.url.is_empty()).collect();
+    all.sort_by_key(|i| match i.width.unwrap_or(u32::MAX) {
+        w if w >= want => (0, w),
+        w => (1, u32::MAX - w),
+    });
+    let mut urls: Vec<String> = Vec::new();
+    for i in all {
+        // Unverschlüsselte Bilder blockiert Android.
+        let url = i.url.replacen("http://", "https://", 1);
+        if !urls.contains(&url) {
+            urls.push(url);
+        }
+    }
+    urls
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -48,7 +57,7 @@ pub struct User {
     pub id: String,
     #[serde(default, deserialize_with = "nullable")]
     pub display_name: String,
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub images: Vec<Image>,
 }
 
@@ -65,7 +74,7 @@ pub struct Artist {
     #[serde(default, deserialize_with = "nullable")]
     pub uri: String,
     pub name: String,
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub images: Vec<Image>,
     #[serde(default, deserialize_with = "nullable")]
     pub genres: Vec<String>,
@@ -78,7 +87,7 @@ pub struct Album {
     #[serde(default, deserialize_with = "nullable")]
     pub uri: String,
     pub name: String,
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub images: Vec<Image>,
     #[serde(default, deserialize_with = "lenient_vec")]
     pub artists: Vec<Artist>,
@@ -114,7 +123,7 @@ pub struct Show {
     pub publisher: String,
     #[serde(default, deserialize_with = "nullable")]
     pub description: String,
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub images: Vec<Image>,
     #[serde(default, deserialize_with = "nullable")]
     pub total_episodes: u32,
@@ -148,7 +157,7 @@ pub struct Track {
     // Nur bei Podcast-Folgen:
     #[serde(default)]
     pub show: Option<Show>,
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub images: Vec<Image>,
     #[serde(default, deserialize_with = "nullable")]
     pub description: String,
@@ -165,12 +174,13 @@ impl Track {
     pub fn playable(&self) -> bool {
         self.is_playable != Some(false)
     }
+    pub fn covers(&self, want: u32) -> Vec<String> {
+        let album = self.album.iter().map(|a| &a.images);
+        let show = self.show.iter().map(|s| &s.images);
+        album.chain([&self.images]).chain(show).flat_map(|i| rank_images(i, want)).collect()
+    }
     pub fn cover(&self, want: u32) -> Option<String> {
-        self.album
-            .as_ref()
-            .and_then(|a| pick_image(&a.images, want))
-            .or_else(|| pick_image(&self.images, want))
-            .or_else(|| self.show.as_ref().and_then(|s| pick_image(&s.images, want)))
+        self.covers(want).into_iter().next()
     }
     pub fn byline(&self) -> String {
         match &self.show {
@@ -199,7 +209,7 @@ pub struct Playlist {
     pub name: String,
     #[serde(default, deserialize_with = "nullable")]
     pub description: String,
-    #[serde(default, deserialize_with = "nullable")]
+    #[serde(default, deserialize_with = "lenient_vec")]
     pub images: Vec<Image>,
     #[serde(default, deserialize_with = "nullable")]
     pub owner: User,
@@ -365,6 +375,20 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn images_ranked_and_repaired() {
+        let list: Playlist = serde_json::from_value(json!({"id": "1", "images": [
+            {"url": "https://a/64", "width": 64}, {"url": null}, {"url": "", "width": 300},
+            {"url": "http://a/640", "width": 640}, {"url": "https://a/300", "width": 300}
+        ]}))
+        .unwrap();
+        assert_eq!(rank_images(&list.images, 200), ["https://a/300", "https://a/640", "https://a/64"]);
+        assert_eq!(rank_images(&list.images, 900), ["https://a/640", "https://a/300", "https://a/64"]);
+        // Bilder ohne Maße, etwa selbst hochgeladene Playlist-Cover.
+        let bare = [Image { url: "https://a/x".into(), width: None }];
+        assert_eq!(rank_images(&bare, 112), ["https://a/x"]);
+    }
+
+    #[test]
     fn page_skips_broken_entries_but_counts_them() {
         let p = Page::<Track>::parse(
             json!({"total": 9, "next": "x", "items": [
@@ -395,7 +419,7 @@ mod tests {
         assert_eq!(split_uri("spotify:show:xyz"), Some(("show", "xyz")));
         assert_eq!(split_uri("kaputt"), None);
         let imgs = [640, 300, 64].map(|w| Image { url: w.to_string(), width: Some(w) });
-        assert_eq!(pick_image(&imgs, 200).as_deref(), Some("300"));
-        assert_eq!(pick_image(&imgs, 2000).as_deref(), Some("640"));
+        assert_eq!(rank_images(&imgs, 200)[0], "300");
+        assert_eq!(rank_images(&imgs, 2000)[0], "640");
     }
 }
