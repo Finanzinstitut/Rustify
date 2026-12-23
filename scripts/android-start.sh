@@ -91,7 +91,7 @@ adb shell cmd statusbar expand-notifications
 sleep 2
 shot 3-benachrichtigung
 adb shell cmd statusbar collapse
-grep -A12 "package=$app" "$out/media_session.txt" | tee /dev/stderr | grep -q "PLAYING(3), position=5000" || { echo "Keine Mediensitzung"; finish 1; }
+grep -A12 "package=$app" "$out/media_session.txt" | grep "PLAYING(3), position=5000" || { echo "Keine Mediensitzung"; finish 1; }
 
 # Taste der Benachrichtigung: ruft über JNI in Rust hinein.
 adb shell am start-foreground-service -n $app/.PlaybackService --ei button 2
