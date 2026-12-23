@@ -2,11 +2,15 @@
 
 use crate::{
     api::{ApiError, Client, Res},
-    config::{self, Settings},
-    engine::{self, Engine},
+    config::{self, Player, Settings},
+    engine::{self, Engine, WebEvent, librespot},
     model::*,
 };
-use dioxus::{core::spawn_forever, prelude::*};
+use dioxus::{
+    core::spawn_forever,
+    document::{self, Eval},
+    prelude::*,
+};
 use std::{
     collections::HashMap,
     future::Future,
@@ -96,6 +100,7 @@ pub enum Overlay {
     #[default]
     None,
     NowPlaying,
+    Lyrics,
     Devices,
     /// Aktionen zu einem Titel, optional mit der eigenen Playlist, in der er steht.
     TrackMenu(Track, Option<String>),
@@ -129,11 +134,13 @@ pub struct App {
     pub playlists: Signal<Vec<Playlist>>,
     pub saved: Signal<HashMap<String, bool>>,
     pub player: Signal<Option<Playback>>,
-    synced: Signal<Instant>,
+    /// Wann `player` zuletzt gesetzt wurde, Grundlage für die Hochrechnung der Position.
+    pub synced: Signal<Instant>,
     /// Zählt Befehle hoch; Antworten auf ältere Abfragen werden verworfen.
     epoch: Signal<u64>,
     pub engine: Signal<Option<Engine>>,
     pub engine_busy: Signal<bool>,
+    web: Signal<Option<Eval>>,
     pub query: Signal<String>,
     /// Zählt entfernte Playlist-Titel, damit die offene Seite neu lädt.
     pub edits: Signal<u32>,
@@ -169,6 +176,7 @@ pub fn use_app_provider() -> App {
         epoch: use_signal(|| 0),
         engine: use_signal(|| None),
         engine_busy: use_signal(|| false),
+        web: use_signal(|| None),
         query: use_signal(String::new),
         edits: use_signal(|| 0),
         wake: use_signal(|| Rc::new(Notify::new())),
@@ -180,6 +188,8 @@ pub fn use_app_provider() -> App {
     };
     use_context_provider(|| app);
     use_future(move || app.poll_player());
+    #[cfg(target_os = "android")]
+    app.sync_notification();
     use_effect(move || {
         // Läuft bei jeder An- und Abmeldung.
         if app.client.read().is_some() {
@@ -255,7 +265,9 @@ impl App {
         if !self.api().is_demo() {
             config::clear_credentials();
         }
+        self.stop_web();
         self.engine.set(None);
+        self.engine_busy.set(false);
         self.client.set(None);
         self.user.set(None);
         self.playlists.set(vec![]);
@@ -274,12 +286,13 @@ impl App {
             Err(e) => self.fail(e),
         }
         self.reload_playlists().await;
-        let (local, rate) = {
+        // Der Web-Player braucht keine weitere Freigabe, librespot fragt nur beim ersten Mal.
+        let start = {
             let s = self.settings.peek();
-            (s.local_playback, s.bitrate)
+            s.play_here && (s.player == Player::Web || librespot::has_credentials())
         };
-        if local && !api.is_demo() && engine::has_credentials() {
-            self.start_engine(rate, None).await;
+        if start && !api.is_demo() {
+            self.enable_engine();
         }
     }
 
@@ -302,46 +315,186 @@ impl App {
         self.playlists.set(all);
     }
 
-    // ── Lokale Wiedergabe ──────────────────────────────────────────────────
+    // ── Wiedergabe in Rustify ──────────────────────────────────────────────
+    /// Schaltet die Wiedergabe in Rustify ein, notfalls mit Freigabe im Browser.
     pub fn enable_engine(mut self) {
-        if *self.engine_busy.peek() {
+        if *self.engine_busy.peek() || self.api().is_demo() {
             return;
         }
+        self.update_settings(|s| s.play_here = true);
         self.engine_busy.set(true);
+        self.engine.set(None);
+        let (kind, rate) = {
+            let s = self.settings.peek();
+            (s.player, s.bitrate)
+        };
         spawn_forever(async move {
-            let rate = self.settings.peek().bitrate;
-            let token = if engine::has_credentials() { Ok(None) } else { self.engine_login().await.map(Some) };
-            match token {
-                Ok(t) => self.start_engine(rate, t).await,
-                Err(e) => self.error(e),
+            match kind {
+                Player::Web => self.start_web().await,
+                Player::Librespot => {
+                    let token = if librespot::has_credentials() { Ok(None) } else { self.engine_login().await.map(Some) };
+                    let started = match token {
+                        Ok(t) => librespot::start(rate, t).await,
+                        Err(e) => Err(e),
+                    };
+                    match started {
+                        Ok(e) => self.engine_ready(Engine::Librespot(e)),
+                        Err(e) => self.error(e),
+                    }
+                    self.engine_busy.set(false);
+                }
             }
-            self.engine_busy.set(false);
         });
     }
 
     async fn engine_login(self) -> anyhow::Result<String> {
-        let login = engine::begin_login().await?;
+        let login = librespot::begin_login().await?;
         self.open_browser(&login.url);
         let code = login.wait().await?;
         Ok(login.finish(&crate::api::http_client(), &code).await?.access_token)
     }
 
-    async fn start_engine(mut self, rate: u16, token: Option<String>) {
-        self.engine.set(None);
-        match engine::start(rate, token).await {
-            Ok(e) => {
-                self.engine.set(Some(e));
-                self.update_settings(|s| s.local_playback = true);
-                self.info("Rustify ist jetzt ein Wiedergabegerät.");
+    fn engine_ready(mut self, e: Engine) {
+        let id = e.device_id().to_string();
+        self.engine.set(Some(e));
+        self.engine_busy.set(false);
+        // Läuft gerade nirgends etwas, wird Rustify gleich das aktive Gerät.
+        if !*self.playing.peek() {
+            let api = self.api();
+            spawn_forever(async move {
+                if let Err(e) = api.transfer(&id, false).await {
+                    log::info!("Übernahme noch nicht möglich: {e}");
+                }
+                self.poke();
+            });
+        }
+    }
+
+    async fn start_web(mut self) {
+        self.stop_web();
+        let mut eval = document::eval(engine::WEB_PLAYER);
+        self.web.set(Some(eval));
+        // Meldet sich das SDK gar nicht, soll der Schalter nicht ewig warten.
+        spawn_forever(async move {
+            tokio::time::sleep(Duration::from_secs(25)).await;
+            if *self.engine_busy.peek() && self.web.peek().is_some() {
+                self.engine_busy.set(false);
+                self.error(engine::web_error("connect", ""));
             }
-            Err(e) => self.error(e),
+        });
+        spawn_forever(async move {
+            while let Ok(event) = eval.recv::<WebEvent>().await {
+                match event {
+                    WebEvent::Token => match self.api().token().await {
+                        Ok(t) => drop(eval.send(t)),
+                        Err(e) => self.fail(e),
+                    },
+                    WebEvent::Ready { id } => self.engine_ready(Engine::Web { device_id: id }),
+                    WebEvent::Offline => self.engine.set(None),
+                    WebEvent::Inactive => self.poke(),
+                    WebEvent::Error { code, text } => {
+                        log::warn!("Web-Player: {code} {text}");
+                        if code != "playback_error" && code != "autoplay" {
+                            self.engine_busy.set(false);
+                            self.engine.set(None);
+                        }
+                        self.error(engine::web_error(&code, &text));
+                    }
+                    WebEvent::State(s) => {
+                        let Some(id) = self.engine.peek().as_ref().map(|e| e.device_id().to_string()) else { continue };
+                        let volume = self.player.peek().as_ref().and_then(|p| p.device.as_ref()?.volume_percent);
+                        let device = Device {
+                            id,
+                            is_active: true,
+                            name: "Rustify".into(),
+                            kind: "Smartphone".into(),
+                            volume_percent: volume,
+                            ..Default::default()
+                        };
+                        // Direkt vom Player, also neuer als jede laufende Abfrage.
+                        *self.epoch.write() += 1;
+                        self.synced.set(Instant::now());
+                        self.player.set(Some(s.into_playback(device)));
+                    }
+                }
+            }
+        });
+    }
+
+    fn stop_web(mut self) {
+        if let Some(e) = self.web.write().take() {
+            let _ = e.send(None::<String>);
         }
     }
 
     pub fn disable_engine(mut self) {
+        self.stop_web();
         self.engine.set(None);
-        self.update_settings(|s| s.local_playback = false);
+        self.engine_busy.set(false);
+        self.update_settings(|s| s.play_here = false);
         self.poke();
+    }
+
+    /// Anderer Weg gewählt: läuft die Wiedergabe schon, startet sie damit neu.
+    pub fn choose_player(self, p: Player) {
+        let on = self.settings.peek().play_here;
+        self.disable_engine();
+        self.update_settings(|s| s.player = p);
+        if on {
+            self.enable_engine();
+        }
+    }
+
+    /// Hält Benachrichtigung und Sperrbildschirm aktuell und nimmt deren Tasten an.
+    #[cfg(target_os = "android")]
+    fn sync_notification(self) {
+        use crate::android::{self, Command};
+        // (Titel, läuft, Startzeitpunkt in Sekunden): ändert sich nur bei echten Ereignissen.
+        let mut shown = use_signal(|| None::<(String, bool, u64)>);
+        let began = use_hook(Instant::now);
+        use_effect(move || {
+            let on = self.engine.read().is_some();
+            let player = self.player.read();
+            let item = player.as_ref().and_then(|p| Some((p, p.item.as_ref()?)));
+            match item {
+                Some((p, t)) if on => {
+                    let pos = self.position_of(p);
+                    // Verschiebt sich beim Spulen, bleibt beim normalen Abspielen gleich.
+                    let anchor = if p.is_playing {
+                        (began.elapsed().as_millis() as u64 + 86_400_000).saturating_sub(pos) / 1000
+                    } else {
+                        pos / 1000
+                    };
+                    let same = shown.peek().as_ref().is_some_and(|(u, playing, a)| {
+                        *u == t.uri && *playing == p.is_playing && a.abs_diff(anchor) <= 2
+                    });
+                    if !same {
+                        android::show(t, p.is_playing, pos);
+                        shown.set(Some((t.uri.clone(), p.is_playing, anchor)));
+                    }
+                }
+                _ => {
+                    if shown.peek().is_some() {
+                        android::hide();
+                        shown.set(None);
+                    }
+                }
+            }
+        });
+        use_future(move || async move {
+            let Some(mut rx) = android::commands() else { return };
+            while let Some(c) = rx.recv().await {
+                let playing = *self.playing.peek();
+                match c {
+                    Command::Play if !playing => self.toggle(),
+                    Command::Pause if playing => self.toggle(),
+                    Command::Next => self.next(),
+                    Command::Previous => self.previous(),
+                    Command::Seek(ms) => self.seek(ms),
+                    _ => {}
+                }
+            }
+        });
     }
 
     // ── Player ─────────────────────────────────────────────────────────────
@@ -424,7 +577,7 @@ impl App {
             return Ok(None);
         }
         if let Some(e) = self.engine.peek().as_ref() {
-            return Ok(Some(e.device_id.clone()));
+            return Ok(Some(e.device_id().to_string()));
         }
         let all = api.devices().await?;
         let usable = || all.iter().filter(|d| !d.is_restricted);

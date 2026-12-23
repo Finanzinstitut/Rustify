@@ -2,8 +2,13 @@
 
 use dioxus::prelude::*;
 
-const HEAD: &str = r#"<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<style>html,body{background:#120d14;margin:0}</style>"#;
+const HEAD: &str = concat!(
+    r#"<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>html,body{background:#120d14;margin:0}</style>"#,
+    "<script>",
+    include_str!("background.js"),
+    "</script>"
+);
 
 fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn,rustify=info")).init();

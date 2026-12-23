@@ -3,8 +3,7 @@
 use super::{icons::*, parts::*};
 use crate::{
     api::{ApiError, Client, Res},
-    config::Accent,
-    engine,
+    config::{Accent, Player},
     model::*,
     state::*,
 };
@@ -128,7 +127,7 @@ pub fn Home() -> Element {
 fn Attribution() -> Element {
     rsx! {
         footer { class: "dim attribution",
-            "Musik, Podcasts und Cover stammen von Spotify. Rustify ist ein unabhängiges Projekt und gehört nicht zu Spotify."
+            "Musik, Podcasts und Cover stammen von Spotify, Songtexte von LRCLIB. Rustify ist ein unabhängiges Projekt und gehört nicht zu Spotify."
         }
     }
 }
@@ -658,28 +657,51 @@ pub fn SettingsPage() -> Element {
                         onchange: move |e| app.update_settings(|s| s.ambient = e.checked()) }
                 }
             }
-            if engine::AVAILABLE {
+            if !Player::AVAILABLE.is_empty() {
                 section { class: "glass",
                     h2 { "Wiedergabe auf diesem Gerät" }
                     label { class: "set",
                         div {
                             b { "Direkt in Rustify abspielen" }
-                            p {
-                                "Rustify erscheint dann selbst als Lautsprecher in Spotify. Das nutzt die freie, inoffizielle "
-                                "Bibliothek librespot, braucht Premium und beim ersten Mal eine zweite Freigabe im Browser."
-                            }
+                            p { "Die Musik kommt aus Rustify selbst, ohne die Spotify-App. Braucht Premium." }
                             if demo { p { class: "dim", "In der Demo nicht verfügbar." } }
-                            if busy { p { class: "hint", "Warte auf die Freigabe im Browser …" } }
+                            if busy && s.player == Player::Librespot { p { class: "hint", "Warte auf die Freigabe im Browser …" } }
+                            else if busy { p { class: "hint", "Wird verbunden …" } }
+                            else if engine_on { p { class: "hint", "Bereit" } }
                         }
                         input { r#type: "checkbox", class: "switch", role: "switch", disabled: demo || busy, checked: engine_on || busy,
                             onchange: move |e| if e.checked() { app.enable_engine() } else { app.disable_engine() } }
                     }
-                    div { class: "set",
-                        div { b { "Klangqualität" } p { "Gilt ab dem nächsten Einschalten der lokalen Wiedergabe." } }
-                        div { class: "chips",
-                            for q in [96u16, 160, 320] {
-                                button { class: if q == s.bitrate { "chip on" } else { "chip" }, "aria-pressed": "{q == s.bitrate}",
-                                    onclick: move |_| app.update_settings(|s| s.bitrate = q), "{q} kbit/s" }
+                    if Player::AVAILABLE.len() > 1 {
+                        div { class: "set",
+                            div { b { "Technik" }
+                                p {
+                                    match s.player {
+                                        Player::Web => "Spotify Web-Player: der offizielle Weg. Funktioniert er auf deinem Handy nicht, nimm librespot.",
+                                        Player::Librespot => "librespot: frei, aber inoffiziell und von Spotify nicht unterstützt. Fragt einmal im Browser nach.",
+                                    }
+                                }
+                            }
+                            div { class: "chips",
+                                for (p, label) in [(Player::Web, "Web-Player"), (Player::Librespot, "librespot")] {
+                                    button { class: if p == s.player { "chip on" } else { "chip" }, "aria-pressed": "{p == s.player}", disabled: busy,
+                                        onclick: move |_| app.choose_player(p), "{label}" }
+                                }
+                            }
+                        }
+                    } else if s.player == Player::Librespot {
+                        div { class: "set",
+                            p { "Dafür nutzt Rustify die freie, inoffizielle Bibliothek librespot. Beim ersten Mal fragt Spotify im Browser noch einmal nach." }
+                        }
+                    }
+                    if s.player == Player::Librespot {
+                        div { class: "set",
+                            div { b { "Klangqualität" } p { "Gilt ab dem nächsten Einschalten." } }
+                            div { class: "chips",
+                                for q in [96u16, 160, 320] {
+                                    button { class: if q == s.bitrate { "chip on" } else { "chip" }, "aria-pressed": "{q == s.bitrate}",
+                                        onclick: move |_| app.update_settings(|s| s.bitrate = q), "{q} kbit/s" }
+                                }
                             }
                         }
                     }
@@ -701,6 +723,7 @@ pub fn SettingsPage() -> Element {
                     dt { "Strg + Leertaste" } dd { "Abspielen oder pausieren" }
                     dt { "Strg + Pfeil rechts / links" } dd { "Nächster oder vorheriger Titel" }
                     dt { "Strg + K" } dd { "Suchen" }
+                    dt { "Strg + L" } dd { "Songtext" }
                     dt { "Alt + Pfeil links" } dd { "Eine Seite zurück" }
                     dt { "Esc" } dd { "Fenster schließen" }
                 }

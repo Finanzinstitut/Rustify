@@ -33,13 +33,27 @@ Wer die ID fest einbauen will, setzt beim Bauen die Umgebungsvariable `RUSTIFY_C
 
 | | PC | Handy |
 |---|---|---|
+| Direkt in Rustify | optional, mit librespot | ja, mit Spotifys Web-Player (Alternative: librespot) |
 | Auf einem anderen Gerät (Spotify-App, Lautsprecher, Fernseher) | ja | ja |
-| Direkt in Rustify | ja, optional | nein, die Spotify-App muss installiert sein |
 
-Die Wiedergabe direkt in Rustify schaltest du in den Einstellungen ein. Sie nutzt
-[librespot](https://github.com/librespot-org/librespot), eine freie, aber **inoffizielle** Bibliothek. Spotify
-unterstützt sie nicht, die Nutzung geschieht auf eigenes Risiko und braucht Premium. Wer sie gar nicht
-einbauen will, baut mit `--no-default-features --features desktop`.
+Alles braucht Premium. Umschalten kannst du in den Einstellungen unter „Wiedergabe auf diesem Gerät“.
+
+- **Web-Player**: Spotifys offizielles [Web Playback SDK](https://developer.spotify.com/documentation/web-playback-sdk),
+  läuft im Webview von Android. Spotify sagt Webviews keine Unterstützung zu, auf manchen Geräten kann es also haken.
+- **[librespot](https://github.com/librespot-org/librespot)**: eine freie, aber **inoffizielle** Bibliothek. Spotify
+  unterstützt sie nicht, die Nutzung geschieht auf eigenes Risiko. Wer sie gar nicht einbauen will, baut mit
+  `--no-default-features --features desktop`.
+
+Auf Android zeigt Rustify beim Abspielen Cover, Titel und Tasten in der Benachrichtigung und auf dem Sperrbildschirm.
+
+## Songtexte
+
+„Songtext mitlesen“ (am PC auch Strg + L) zeigt den Text zum laufenden Lied, jeder Buchstabe leuchtet auf, wenn er
+gesungen wird. Ein Klick auf eine Zeile springt dorthin. Die Texte kommen vom freien Dienst
+[LRCLIB](https://lrclib.net), Hörer tragen sie dort bei. Rustify schickt dafür Titel, Künstler, Album und Länge an lrclib.net.
+
+LRCLIB kennt meist nur die Zeit jeder Zeile, manchmal die jedes Wortes. Die Buchstaben dazwischen verteilt Rustify
+geschätzt, sie können also etwas vor- oder nachlaufen. Für Podcasts gibt es keine Texte.
 
 ## Bauen
 
@@ -57,10 +71,10 @@ cargo run --release
 ```sh
 cargo install dioxus-cli@0.7.10 --locked
 rustup target add aarch64-linux-android
-dx build --platform android --target aarch64-linux-android --no-default-features --features mobile
+scripts/android.sh   # Ergebnis: dist/Rustify.apk
 ```
 
-**iPhone** (nur auf einem Mac mit Xcode): dasselbe mit `--platform ios`. Für ein echtes Gerät braucht es ein
+**iPhone** (nur auf einem Mac mit Xcode): `dx build --platform ios --no-default-features --features mobile`. Für ein echtes Gerät braucht es ein
 Apple-Entwicklerkonto zum Signieren.
 
 **Demo und Tests**
@@ -75,7 +89,7 @@ cargo test
 Seit Februar 2026 bekommen neue, private Apps nur einen Teil der Schnittstelle:
 
 - Die Titelliste fremder Playlists bleibt verborgen, abspielen lassen sie sich trotzdem.
-- Es gibt keine Songtexte, Neuerscheinungen, Charts oder redaktionellen Empfehlungen.
+- Es gibt keine Neuerscheinungen, Charts oder redaktionellen Empfehlungen.
 - Downloads zum Offline-Hören sind nicht möglich.
 - Eine App ist auf wenige eingetragene Nutzer beschränkt. Für eine Veröffentlichung brauchst du eine Freigabe
   von Spotify, und die Namensregeln verbieten Namen, die Spotify zu ähnlich klingen. „Rustify“ könnte darunter fallen.
@@ -88,6 +102,8 @@ Seit Februar 2026 bekommen neue, private Apps nur einen Teil der Schnittstelle:
 | `src/api.rs`, `src/model.rs` | Spotify Web API und Datentypen |
 | `src/state.rs` | Zustand und Aktionen der App |
 | `src/engine.rs` | Wiedergabe direkt in Rustify |
+| `src/lyrics.rs`, `src/ui/lyrics.rs` | Songtexte laden und mitlaufen lassen |
+| `src/android.rs`, `android/` | Benachrichtigung und Sperrbildschirm auf Android |
 | `src/demo.rs` | Demo-Modus |
 | `src/ui/` | Oberfläche mit [Dioxus](https://dioxuslabs.com) |
 

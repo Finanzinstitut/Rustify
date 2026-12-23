@@ -2,6 +2,7 @@
 
 pub mod icons;
 mod login;
+mod lyrics;
 mod overlays;
 mod pages;
 mod parts;
@@ -66,6 +67,7 @@ pub fn Root() -> Element {
         match e.key() {
             Key::Escape => overlay.set(Overlay::None),
             Key::Character(c) if ctrl && c == " " => app.toggle(),
+            Key::Character(c) if ctrl && c == "l" => overlay.set(Overlay::Lyrics),
             Key::Character(c) if ctrl && c == "k" => app.open(Route::Search),
             Key::ArrowRight if ctrl => app.next(),
             Key::ArrowLeft if ctrl => app.previous(),

@@ -1,8 +1,11 @@
+#[cfg(target_os = "android")]
+pub mod android;
 pub mod api;
 pub mod auth;
 pub mod config;
 pub mod demo;
 pub mod engine;
+pub mod lyrics;
 pub mod model;
 pub mod state;
 pub mod ui;

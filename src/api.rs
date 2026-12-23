@@ -140,6 +140,11 @@ impl Client {
         Ok(t.access_token.clone())
     }
 
+    /// Für das Web Playback SDK.
+    pub async fn token(&self) -> Res<String> {
+        self.access_token(None).await
+    }
+
     async fn call(&self, method: Method, path: &str, query: Query<'_>, body: Option<Value>) -> Res<Value> {
         let is_player = path.starts_with("me/player");
         let key = (method == Method::GET && !is_player).then(|| format!("{path}?{query:?}"));

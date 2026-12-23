@@ -1,6 +1,10 @@
 [application]
 name = "Rustify"
 
+[android]
+# Ab Android 8, vorher fehlt die Audio-Schnittstelle AAudio.
+min_sdk = 26
+
 [bundle]
 identifier = "app.rustify.client"
 publisher = "Rustify"

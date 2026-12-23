@@ -22,6 +22,9 @@ const PORT: u16 = 8898;
 const ACCOUNTS: &str = "https://accounts.spotify.com";
 
 pub const SCOPES: &[&str] = &[
+    // Abspielen direkt in Rustify; das Web Playback SDK verlangt alle drei.
+    "streaming",
+    "user-read-email",
     "user-read-private",
     "user-read-playback-state",
     "user-modify-playback-state",
@@ -209,13 +212,14 @@ async fn token_request(
     http: &reqwest::Client,
     client_id: &str,
     form: &[(&str, &str)],
-    old_refresh: Option<&str>,
+    old: Option<&Token>,
 ) -> Result<Token, TokenError> {
     #[derive(Deserialize)]
     struct Ok_ {
         access_token: String,
         refresh_token: Option<String>,
         expires_in: u64,
+        scope: Option<String>,
     }
     let net = |e: reqwest::Error| TokenError::Network(e.without_url().to_string());
     let res = http.post(format!("{ACCOUNTS}/api/token")).form(form).send().await.map_err(net)?;
@@ -233,7 +237,8 @@ async fn token_request(
     Ok(Token {
         access_token: t.access_token,
         // Beim Erneuern schickt Spotify nicht immer einen neuen Refresh-Token mit.
-        refresh_token: t.refresh_token.or(old_refresh.map(Into::into)).unwrap_or_default(),
+        refresh_token: t.refresh_token.or(old.map(|o| o.refresh_token.clone())).unwrap_or_default(),
+        scope: t.scope.or(old.map(|o| o.scope.clone())).unwrap_or_default(),
         expires_at: now() + t.expires_in,
         client_id: client_id.into(),
     })
@@ -248,7 +253,7 @@ pub async fn refresh(http: &reqwest::Client, old: &Token) -> Result<Token, Token
             ("refresh_token", &old.refresh_token),
             ("client_id", &old.client_id),
         ],
-        Some(&old.refresh_token),
+        Some(old),
     )
     .await
 }

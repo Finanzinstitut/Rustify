@@ -51,6 +51,7 @@ async fn server(replies: Vec<(u16, &'static str, &'static str)>) -> (Client, Log
         access_token: "t".into(),
         refresh_token: "r".into(),
         expires_at: auth::now() + 3600,
+        scope: String::new(),
         client_id: "c".into(),
     };
     (Client::with_base(&base, token), out)

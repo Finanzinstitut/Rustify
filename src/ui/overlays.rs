@@ -1,7 +1,7 @@
 //! Alles, was sich über die Seite legt: Vollbild-Player, Geräte, Titelaktionen, Playlists.
 
 use super::{icons::*, parts::*, player};
-use crate::{engine, model::*, state::*};
+use crate::{config::Player, model::*, state::*};
 use dioxus::prelude::*;
 
 #[component]
@@ -10,6 +10,7 @@ pub fn Overlays() -> Element {
     match app.overlay.read().clone() {
         Overlay::None => rsx! {},
         Overlay::NowPlaying => rsx! { FullPlayer {} },
+        Overlay::Lyrics => rsx! { super::lyrics::LyricsView {} },
         Overlay::Devices => rsx! { Sheet { title: "Wo soll es laufen?", Devices {} } },
         Overlay::TrackMenu(track, playlist) => rsx! {
             Sheet { title: track.name.clone(), TrackMenu { track, playlist } }
@@ -98,7 +99,7 @@ fn Devices() -> Element {
                 button { class: "pill", onclick: move |_| app.open_browser("https://open.spotify.com/"),
                     Ic { icon: Icon::ExternalLink, size: 15 } "Spotify öffnen" }
             }
-            if engine::AVAILABLE && !demo && !engine_on {
+            if !Player::AVAILABLE.is_empty() && !demo && !engine_on {
                 button { class: "pill accent", disabled: busy, onclick: move |_| app.enable_engine(),
                     Ic { icon: Icon::Headphones, size: 15 }
                     if busy { "Warte auf Freigabe …" } else { "Hier abspielen" }

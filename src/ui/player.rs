@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use std::time::Duration;
 
 /// Position des laufenden Titels, zweimal pro Sekunde aufgefrischt.
-fn use_position() -> Signal<u64> {
+pub fn use_position() -> Signal<u64> {
     let app = use_app();
     let mut pos = use_signal(|| app.position());
     use_effect(move || {
@@ -25,7 +25,7 @@ fn use_position() -> Signal<u64> {
 }
 
 #[component]
-fn Seek(duration: u64) -> Element {
+pub fn Seek(duration: u64) -> Element {
     let app = use_app();
     let pos = use_position();
     let mut drag = use_signal(|| None::<u64>);
@@ -58,7 +58,7 @@ fn Seek(duration: u64) -> Element {
 }
 
 #[component]
-fn Transport() -> Element {
+pub fn Transport() -> Element {
     let app = use_app();
     let playing = *app.playing.read();
     let (shuffle, repeat) =
@@ -200,6 +200,12 @@ pub fn NowPanel() -> Element {
             Seek { duration: t.duration_ms }
             Transport {}
             Output {}
+            if !t.is_episode() {
+                button { class: "pill lyrics-btn", onclick: move |_| overlay.set(Overlay::Lyrics),
+                    Ic { icon: Icon::Mic, size: 16 }
+                    "Songtext mitlesen"
+                }
+            }
             Queue {}
         }
     }

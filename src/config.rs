@@ -11,8 +11,9 @@ pub struct Settings {
     pub accent: Accent,
     /// Farbiger Hintergrund passend zum laufenden Cover.
     pub ambient: bool,
-    /// Wiedergabe direkt in Rustify (nur PC).
-    pub local_playback: bool,
+    /// Wiedergabe direkt in Rustify. Auf dem Handy von Anfang an eingeschaltet.
+    pub play_here: bool,
+    pub player: Player,
     pub bitrate: u16,
 }
 
@@ -22,9 +23,38 @@ impl Default for Settings {
             client_id: option_env!("RUSTIFY_CLIENT_ID").unwrap_or_default().to_string(),
             accent: Accent::Rost,
             ambient: true,
-            local_playback: false,
+            play_here: cfg!(any(target_os = "android", target_os = "ios")),
+            player: Player::default(),
             bitrate: 320,
         }
+    }
+}
+
+/// Womit Rustify selbst abspielt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Player {
+    /// Spotifys offizielles Web Playback SDK im Webview.
+    Web,
+    /// Die inoffizielle Bibliothek librespot.
+    Librespot,
+}
+
+impl Player {
+    /// Auf diesem Gerät verfügbar, der erste ist die Voreinstellung.
+    pub const AVAILABLE: &[Player] = if cfg!(target_os = "ios") {
+        &[Player::Web]
+    } else if cfg!(target_os = "android") {
+        if cfg!(feature = "local-playback") { &[Player::Web, Player::Librespot] } else { &[Player::Web] }
+    } else if cfg!(feature = "local-playback") {
+        &[Player::Librespot]
+    } else {
+        &[]
+    };
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self::AVAILABLE.first().copied().unwrap_or(Player::Librespot)
     }
 }
 
@@ -63,6 +93,9 @@ pub struct Token {
     pub refresh_token: String,
     /// Unix-Sekunden
     pub expires_at: u64,
+    /// Von Spotify erteilte Rechte, durch Leerzeichen getrennt.
+    #[serde(default)]
+    pub scope: String,
     /// Mit welcher Client-ID der Token ausgestellt wurde.
     pub client_id: String,
 }
@@ -78,23 +111,9 @@ pub fn data_dir() -> PathBuf {
 /// Auf Android liegt alles im privaten `filesDir` der App.
 #[cfg(target_os = "android")]
 pub fn data_dir() -> PathBuf {
-    use std::sync::OnceLock;
-    static DIR: OnceLock<PathBuf> = OnceLock::new();
-    fn lookup() -> anyhow::Result<PathBuf> {
-        use jni::objects::{JObject, JString};
-        let ctx = ndk_context::android_context();
-        // SAFETY: Dioxus/tao initialisiert VM und Activity vor dem App-Start.
-        let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast()) }?;
-        let activity = unsafe { JObject::from_raw(ctx.context().cast()) };
-        let mut env = vm.attach_current_thread()?;
-        let file = env.call_method(&activity, "getFilesDir", "()Ljava/io/File;", &[])?.l()?;
-        let path: JString =
-            env.call_method(&file, "getAbsolutePath", "()Ljava/lang/String;", &[])?.l()?.into();
-        let path: String = env.get_string(&path)?.into();
-        Ok(PathBuf::from(path))
-    }
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
-        lookup().unwrap_or_else(|e| {
+        crate::android::files_dir().unwrap_or_else(|e| {
             log::error!("filesDir nicht gefunden: {e}");
             std::env::temp_dir()
         })
@@ -134,7 +153,8 @@ pub fn save_settings(s: &Settings) {
     }
 }
 pub fn load_token() -> Option<Token> {
-    load("token.json")
+    // Ältere Anmeldungen durften noch nicht abspielen, dann einmal neu anmelden.
+    load("token.json").filter(|t: &Token| t.scope.split(' ').any(|s| s == "streaming"))
 }
 pub fn save_token(t: &Token) {
     if let Err(e) = store("token.json", t) {
