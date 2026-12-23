@@ -107,6 +107,11 @@ if tap "Suche"; then
   tap "Start" || finish 1
 fi
 alive Tastatur
+# Oben liegt jetzt ein zweites „Zurück“, das beim Player stören würde. Neu starten räumt auf.
+adb shell am force-stop $app
+adb shell am start -W -n $app/dev.dioxus.main.MainActivity > /dev/null
+tap "Ohne Konto ansehen" || finish 1
+find_text "Zuletzt geh" || finish 1
 
 # Songtext öffnen. Während der Wiedergabe ändert sich die Anzeige ständig, dann kann
 # uiautomator sie nicht auslesen. Deshalb die Stellen vorher suchen, solange nichts läuft.
